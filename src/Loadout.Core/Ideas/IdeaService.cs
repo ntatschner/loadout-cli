@@ -90,6 +90,10 @@ public enum IdeaPlanState
 /// </param>
 /// <param name="Undecided">The layers going in with no option chosen.</param>
 /// <param name="GapFilled">The plan fields a backfill pass wrote, which accepting confirms.</param>
+/// <param name="Disagreements">
+/// Kept concerns that argue for an option other than the one chosen in their
+/// layer, said plainly. Accepting with any of these asks for confirmation.
+/// </param>
 public sealed record IdeaPlanView(
     IdeaPlanState State,
     string Markdown,
@@ -97,7 +101,8 @@ public sealed record IdeaPlanView(
     string? Hash,
     bool? Changed,
     IReadOnlyList<string> Undecided,
-    IReadOnlyList<string> GapFilled);
+    IReadOnlyList<string> GapFilled,
+    IReadOnlyList<string>? Disagreements = null);
 
 /// <summary>An idea that became a task on another list, as the list it left shows it.</summary>
 /// <param name="Id">Its id, the same on both lists.</param>
@@ -161,6 +166,24 @@ public interface IIdeaService
         string answer,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// The objectivity level this machine refines ideas at when an idea sets
+    /// none of its own: the <c>idea-objectivity</c> setting, or
+    /// <see cref="IdeaLevels.Fallback"/> when that is unset or unreadable.
+    /// </summary>
+    Task<IdeaLevel> MachineLevelAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Sets the objectivity level an idea refines at, or with null makes it
+    /// follow the machine's again. Applies from the next round; the plan
+    /// already made keeps saying the level it was made at. Refused once the
+    /// idea is accepted.
+    /// </summary>
+    Task<OperationResult<IdeaRecord>> SetLevelAsync(
+        IdeaPlace place,
+        IdeaLevel? level,
+        CancellationToken ct = default);
+
     /// <summary>Picks one of a layer's options.</summary>
     Task<OperationResult<IdeaRecord>> ChooseAsync(
         IdeaPlace place,
@@ -169,8 +192,9 @@ public interface IIdeaService
         CancellationToken ct = default);
 
     /// <summary>
-    /// Keeps, drops or asks for a piece of the plan to be reworked. The piece
-    /// <c>plan</c> is the whole of it, and only takes a request.
+    /// Keeps, drops or asks for a piece of the plan to be reworked: a layer,
+    /// an addition or a concern. The piece <c>plan</c> is the whole of it, and
+    /// only takes a request.
     /// </summary>
     Task<OperationResult<IdeaRecord>> JudgeAsync(
         IdeaPlace place,
@@ -302,13 +326,19 @@ public interface IIdeaService
     /// given, accepting is refused if the document it would write is not that
     /// one, so what was confirmed is what is written.
     /// </param>
+    /// <param name="confirmed">
+    /// True when the person has confirmed accepting a plan in which a kept
+    /// concern argues for a different option from the one chosen. Without it,
+    /// such a plan is refused with <see cref="ExitCode.TerminalRequired"/>.
+    /// </param>
     Task<OperationResult<IdeaAccepted>> AcceptAsync(
         IdeaPlace place,
         string project,
         string by,
         CancellationToken ct = default,
         IReadOnlyList<string>? doneWhen = null,
-        string? previewed = null);
+        string? previewed = null,
+        bool confirmed = false);
 
     /// <summary>
     /// The plan to read: before acceptance, exactly the document accepting
@@ -368,14 +398,17 @@ internal sealed partial class IdeaService : IIdeaService
     private readonly TimeProvider _time;
     private readonly IIdeaLocks _locks;
     private readonly KeptFiles<IdeaRecord> _kept;
+    private readonly Configuration.IConfigurationService? _configuration;
 
     public IdeaService(
         IWorkspaceManager workspace,
         ITaskService tasks,
         YamlStore yaml,
         TimeProvider time,
-        IIdeaLocks locks)
+        IIdeaLocks locks,
+        Configuration.IConfigurationService? configuration = null)
     {
+        _configuration = configuration;
         _workspace = workspace;
         _tasks = tasks;
         _yaml = yaml;
@@ -633,6 +666,44 @@ internal sealed partial class IdeaService : IIdeaService
         CancellationToken ct = default) =>
         EditAsync(place, [Judge(piece, verdict, request)], null, ct);
 
+    /// <inheritdoc />
+    public async Task<IdeaLevel> MachineLevelAsync(CancellationToken ct = default)
+    {
+        if (_configuration is null)
+        {
+            return IdeaLevels.Fallback;
+        }
+
+        var loaded = await _configuration.LoadConfigAsync(ct).ConfigureAwait(false);
+
+        return loaded.Succeeded && IdeaLevels.Parse(loaded.Value!.Ideas.ObjectivityLevel) is { } level
+            ? level
+            : IdeaLevels.Fallback;
+    }
+
+    /// <inheritdoc />
+    public Task<OperationResult<IdeaRecord>> SetLevelAsync(
+        IdeaPlace place,
+        IdeaLevel? level,
+        CancellationToken ct = default) =>
+        EditAsync(place, [Level(level)], null, ct);
+
+    /// <summary>Setting the level an idea refines at, or clearing it.</summary>
+    internal static IdeaEdit Level(IdeaLevel? level) => new(
+        null,
+        null,
+        record =>
+        {
+            if (record.Accepted is { } accepted)
+            {
+                return $"That idea has been accepted, onto {accepted.Project}, so it has no more rounds to set a level for.";
+            }
+
+            record.Level = level;
+
+            return null;
+        });
+
     /// <summary>Answering one of the agent's questions, replacing any earlier answer.</summary>
     private static IdeaEdit Answer(IdeaPlace place, string question, string answer) => new(
         string.IsNullOrWhiteSpace(answer) ? "An answer cannot be empty." : null,
@@ -750,6 +821,21 @@ internal sealed partial class IdeaService : IIdeaService
                 return null;
             }
 
+            if (record.Plan.Concerns.FirstOrDefault(c =>
+                    string.Equals(c.Id, wanted, StringComparison.OrdinalIgnoreCase)) is { } concern)
+            {
+                if (verdict == IdeaVerdict.Later)
+                {
+                    return $"{concern.Id} is a concern about how this work is done, not work of its own. "
+                        + "Keep it, drop it or improve it with your reply; later is for additions.";
+                }
+
+                concern.Verdict = verdict;
+                concern.Request = verdict == IdeaVerdict.Improve ? said : string.Empty;
+
+                return null;
+            }
+
             return $"'{piece}' is not a piece of the plan. {Pieces(record.Plan)}";
         });
 
@@ -783,11 +869,18 @@ internal sealed partial class IdeaService : IIdeaService
 
             var now = _time.GetUtcNow();
 
-            IdeaWork.Merge(record, reply, now, seen);
+            IdeaWork.Merge(record, reply, now, seen, asked?.Level);
 
             if (asked is not null)
             {
-                record.LastRound = new IdeaAttempt { Utc = now, Agent = asked.Agent, Model = asked.Model };
+                record.LastRound = new IdeaAttempt
+                {
+                    Utc = now,
+                    Agent = asked.Agent,
+                    Model = asked.Model,
+                    Level = asked.Level,
+                    Echo = IdeaLevels.Parse(reply.Level),
+                };
             }
 
             return null;
@@ -1158,8 +1251,15 @@ internal sealed partial class IdeaService : IIdeaService
 
         var document = IdeaWork.Document(record);
 
-        return OperationResult<IdeaPlanView>.Ok(
-            new IdeaPlanView(IdeaPlanState.Preview, document, null, IdeaWork.Hash(document), null, undecided, gapFilled));
+        return OperationResult<IdeaPlanView>.Ok(new IdeaPlanView(
+            IdeaPlanState.Preview,
+            document,
+            null,
+            IdeaWork.Hash(document),
+            null,
+            undecided,
+            gapFilled,
+            IdeaWork.Disagreements(record.Plan!)));
     }
 
     /// <inheritdoc />
@@ -1169,7 +1269,8 @@ internal sealed partial class IdeaService : IIdeaService
         string by,
         CancellationToken ct = default,
         IReadOnlyList<string>? doneWhen = null,
-        string? previewed = null)
+        string? previewed = null,
+        bool confirmed = false)
     {
         ArgumentNullException.ThrowIfNull(place);
 
@@ -1236,6 +1337,18 @@ internal sealed partial class IdeaService : IIdeaService
                 ExitCode.ChangedSinceRead);
         }
 
+        // Before anything is written, so a refusal leaves the idea as it was.
+        // A person who kept a concern and then chose the option it argues
+        // against may have meant to, but is asked rather than assumed to.
+        if (!confirmed && IdeaWork.Disagreements(record.Plan!) is { Count: > 0 } disagreements)
+        {
+            return OperationResult<IdeaAccepted>.Fail(
+                $"{place.Id} was not accepted, because a concern you kept disagrees with the option chosen: "
+                + string.Join(" ", disagreements)
+                + " Choose the option it argues for, drop the concern, or accept again with --yes to keep both.",
+                ExitCode.TerminalRequired);
+        }
+
         var landed = new IdeaPlace(destination, place.Id);
         var planFile = $"ideas/{place.Id}.md";
         var planPath = TaskPaths.Relative(destination, planFile);
@@ -1272,7 +1385,7 @@ internal sealed partial class IdeaService : IIdeaService
             $"The plan is at {planPath}.",
             ct,
             TaskKind.Task,
-            record.Plan.Understanding.Trim(),
+            IdeaWork.Description(record.Plan),
             record.Plan.DoneWhen).ConfigureAwait(false);
 
         if (declared.Failed)
@@ -1604,7 +1717,7 @@ internal sealed partial class IdeaService : IIdeaService
                 : null;
 
     private static string Pieces(IdeaPlan plan) =>
-        $"The plan has {string.Join(", ", plan.Layers.Select(l => l.Id).Concat(plan.Additions.Select(a => a.Id)))}"
+        $"The plan has {string.Join(", ", plan.Layers.Select(l => l.Id).Concat(plan.Additions.Select(a => a.Id)).Concat(plan.Concerns.Select(c => c.Id)))}"
         + $", and '{WholePlan}' for the whole of it.";
 
     private static string NotFound(IdeaPlace place) =>

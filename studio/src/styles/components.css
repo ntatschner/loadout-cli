@@ -1491,6 +1491,8 @@ html[data-vt="fade"]::view-transition-group(*) { animation-duration: 0s; }
 .ls-layer .rework.on { display: grid; }
 .ls-layer.dropped .opts, .ls-layer.dropped .purpose { opacity: .55; }
 .ls-layer.addition .why { margin: 0; font-size: 14px; color: var(--ink); max-width: 72ch; }
+.ls-layer.concern .instead, .ls-layer.concern .argues { margin: 0; font-size: 14px; color: var(--ink-soft); max-width: 72ch; }
+.ls-layer.concern .sources { margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 
 /* ---------- NoteDump: notes from elsewhere, split into pieces ---------- */
 .ls-dump { display: grid; gap: 10px; padding: 14px 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--rule); }

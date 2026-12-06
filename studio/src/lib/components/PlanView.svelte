@@ -70,6 +70,9 @@
     {#if plan.undecided?.length}
       <p role="note" class="warn"><span class="ls-tag needs">no option chosen</span> {plan.undecided.join(', ')} {plan.undecided.length === 1 ? 'goes' : 'go'} in with no option chosen, and the plan says so where it is written.</p>
     {/if}
+    {#each plan.disagreements ?? [] as disagreement (disagreement)}
+      <p role="alert" class="warn"><span class="ls-tag needs">disagrees</span> {disagreement} Confirming accepts it anyway, carrying the concern onto the task as a constraint beside the option chosen.</p>
+    {/each}
     {#if plan.gapFilled?.length}
       <p role="note" class="warn"><span class="ls-tag needs">gap-filled</span> The {plan.gapFilled.join(', ')} here {plan.gapFilled.length === 1 ? 'was' : 'were'} written in by a backfill pass. Confirming accepts {plan.gapFilled.length === 1 ? 'it' : 'them'}.</p>
     {/if}

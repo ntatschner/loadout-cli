@@ -308,6 +308,7 @@ public static partial class IdeaWork
         record.Request.Length > 0
         || plan.Layers.Any(layer => layer.Verdict == IdeaVerdict.Improve)
         || plan.Additions.Any(addition => addition.Verdict == IdeaVerdict.Improve)
+        || plan.Concerns.Any(concern => concern.Verdict == IdeaVerdict.Improve)
         || record.Rounds.Any(round => round.Revision >= plan.Revision)
         || record.Notes.Any(note => note.TakenUtc is null);
 
@@ -395,13 +396,20 @@ public static partial class IdeaWork
     /// <paramref name="seen"/> are marked taken in only when the reply
     /// carries a plan: a round that only asked questions has not put them in
     /// a plan, so the next plan round must still be given them as unread.
+    /// <paramref name="sent"/> is the objectivity level the round was sent
+    /// at, kept on the plan beside the level the agent said back.
     /// </summary>
     /// <remarks>
     /// Only those named, because a round reads the record when it starts and
     /// its answer lands minutes later. A note added in between was never in
     /// front of the agent, and marking it taken would lose it.
     /// </remarks>
-    public static void Merge(IdeaRecord record, IdeaReply reply, DateTimeOffset now, IReadOnlyCollection<string>? seen = null)
+    public static void Merge(
+        IdeaRecord record,
+        IdeaReply reply,
+        DateTimeOffset now,
+        IReadOnlyCollection<string>? seen = null,
+        IdeaLevel? sent = null)
     {
         ArgumentNullException.ThrowIfNull(record);
         ArgumentNullException.ThrowIfNull(reply);
@@ -427,6 +435,8 @@ public static partial class IdeaWork
                 // Proposed fresh each round, like the rest of the plan: the
                 // person confirms or rewrites them when they accept it.
                 DoneWhen = [.. proposed.DoneWhen.Select(one => one.Trim()).Where(one => one.Length > 0)],
+                Level = sent,
+                Echo = IdeaLevels.Parse(reply.Level),
             };
 
             foreach (var (layer, index) in proposed.Layers.Select((l, i) => (l, i)))
@@ -493,6 +503,9 @@ public static partial class IdeaWork
 
                 plan.Additions.Add(made);
             }
+
+            // After the layers, so a concern naming one by id finds it.
+            MergeConcerns(record, previous, plan, proposed);
 
             record.Plan = plan;
 
@@ -566,12 +579,14 @@ public static partial class IdeaWork
     /// <param name="targetDescription">Where the agent was started, and what it may read there.</param>
     /// <param name="task">The idea's task, for its type, or null when it could not be read.</param>
     /// <param name="gaps">What its project lacks, or null where that does not apply.</param>
+    /// <param name="level">How hard the round questions the request, from <see cref="LevelOf"/>.</param>
     public static string Prompt(
         IdeaRecord record,
         IReadOnlyList<IdeaProjectHint> projects,
         string? targetDescription,
         TaskItem? task = null,
-        Capabilities.OfferSheet? gaps = null)
+        Capabilities.OfferSheet? gaps = null,
+        IdeaLevel level = IdeaLevels.Fallback)
     {
         ArgumentNullException.ThrowIfNull(record);
         ArgumentNullException.ThrowIfNull(projects);
@@ -620,6 +635,7 @@ public static partial class IdeaWork
         AppendType(text, task);
         AppendGaps(text, gaps);
         AppendHistory(text, record);
+        AppendLevel(text, record, level);
 
         text.AppendLine("## This round");
         text.AppendLine();
@@ -737,7 +753,9 @@ public static partial class IdeaWork
         return "Revise the plan. Keep what they marked keep as it is, leave out what they dropped, "
             + "rework what they asked to improve as they asked, and apply any request about the "
             + "whole plan, and take in anything under What they have added since. Keep a layer's name the same where the layer itself is unchanged, so "
-            + "their decisions about it carry over.";
+            + "their decisions about it carry over. Repeat each concern they kept with the same what, for the same "
+            + "reason. A concern they asked to improve carries their reply to it in the request: revise the concern "
+            + "in the light of it, or leave it out if they have answered it.";
     }
 
     private static void AppendHistory(StringBuilder text, IdeaRecord record)
@@ -807,6 +825,8 @@ public static partial class IdeaWork
             text.AppendLine(CultureInfo.InvariantCulture,
                 $"- {addition.Id} addition '{addition.Title}': {Said(addition.Verdict, addition.Request)}");
         }
+
+        AppendConcernHistory(text, plan);
 
         if (record.Request.Length > 0)
         {
@@ -1048,6 +1068,8 @@ public static partial class IdeaWork
 
             text.AppendLine();
         }
+
+        AppendConstraints(text, plan);
 
         var kept = plan.Additions.Where(a => a.Verdict == IdeaVerdict.Keep).ToList();
 

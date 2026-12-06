@@ -1245,7 +1245,8 @@ public sealed class LoadoutTools
 
         var applied = await _ideas.ApplyAsync(parsed.Value!, ct).ConfigureAwait(false);
 
-        return JsonSerializer.Serialize(Core.Ideas.IdeaOperations.Json(applied.Value!));
+        return JsonSerializer.Serialize(Core.Ideas.IdeaOperations.Json(
+            applied.Value!, await _ideas.MachineLevelAsync(ct).ConfigureAwait(false)));
     }
 
     [McpServerTool(Name = "loadout_task_move")]
@@ -1387,6 +1388,12 @@ public sealed class LoadoutTools
                 foreach (var addition in plan.Additions)
                 {
                     text.AppendLine($"{addition.Id} {addition.Title} [{addition.Verdict.ToString().ToLowerInvariant()}]");
+                }
+
+                foreach (var concern in plan.Concerns)
+                {
+                    text.AppendLine($"{concern.Id} concern: {concern.What} Instead: {concern.InsteadDo} "
+                        + $"[{concern.Verdict.ToString().ToLowerInvariant()}]");
                 }
             }
 

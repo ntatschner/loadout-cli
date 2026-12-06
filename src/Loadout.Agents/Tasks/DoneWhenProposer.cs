@@ -124,7 +124,7 @@ internal sealed class DoneWhenProposer : IDoneWhenProposer
             _launcher,
             new DetachedLaunchRequest(
                 directory, $"Proposing a done-when for '{task!.Id}'", request.AgentName, request.Model, request.DryRun),
-            IdeaRefiner.Allowed,
+            IdeaRefiner.Reading,
             DoneWhenSchema.Version1,
             DoneWhenSchema.Version,
             DoneWhenWork.Prompt(task, request.Project, plan),

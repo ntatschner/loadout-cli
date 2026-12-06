@@ -237,6 +237,7 @@ internal sealed partial class IdeaService
         IdeaOperation.Answering => Answer(place, operation.Question ?? string.Empty, operation.Answer ?? string.Empty),
         IdeaOperation.Choose => Choose(operation.Layer ?? string.Empty, operation.Option ?? string.Empty),
         IdeaOperation.Judge => Judge(operation.Piece ?? string.Empty, operation.Verdict ?? IdeaVerdict.Undecided, operation.Request),
+        IdeaOperation.SetLevel => Level(IdeaLevels.Parse(operation.Level)),
         _ => Dismiss(place),
     };
 

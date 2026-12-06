@@ -106,6 +106,7 @@ internal static class IdeasApi
         }
 
         var shown = new List<object>();
+        var machine = await ideas.MachineLevelAsync(ct).ConfigureAwait(false);
 
         foreach (var idea in listed.Value!.Where(one => one.Place.Project == list))
         {
@@ -118,7 +119,7 @@ internal static class IdeasApi
                     title = idea.Title,
                     revision = read.Value!.Revision,
                     running = idea.Running,
-                    idea = IdeaJson.Of(idea.Place, read.Value.Record),
+                    idea = IdeaJson.Of(idea.Place, read.Value.Record, machine: machine),
                 });
             }
         }
@@ -153,7 +154,12 @@ internal static class IdeasApi
         }
 
         TasksApi.Tag(context, read.Value.Revision);
-        await JsonAsync(context, 200, new { project = place.Project, revision = read.Value.Revision, idea = IdeaJson.Of(place, read.Value.Record) })
+        await JsonAsync(context, 200, new
+            {
+                project = place.Project,
+                revision = read.Value.Revision,
+                idea = IdeaJson.Of(place, read.Value.Record, machine: await ideas.MachineLevelAsync(ct).ConfigureAwait(false)),
+            })
             .ConfigureAwait(false);
     }
 
@@ -228,7 +234,8 @@ internal static class IdeasApi
 
         var applied = await ideas.ApplyAsync(parsed.Value!, ct).ConfigureAwait(false);
 
-        await JsonAsync(context, 200, IdeaOperations.Json(applied.Value!)).ConfigureAwait(false);
+        await JsonAsync(context, 200, IdeaOperations.Json(applied.Value!, await ideas.MachineLevelAsync(ct).ConfigureAwait(false)))
+            .ConfigureAwait(false);
     }
 
     private static async Task SingleAsync(HttpListenerContext context, IIdeaService ideas, IdeaOperation operation, int status, CancellationToken ct)
@@ -246,7 +253,8 @@ internal static class IdeasApi
         }
 
         TasksApi.Tag(context, outcome.Revision);
-        await JsonAsync(context, status, IdeaOperations.Json(outcome)).ConfigureAwait(false);
+        await JsonAsync(context, status, IdeaOperations.Json(outcome, await ideas.MachineLevelAsync(ct).ConfigureAwait(false)))
+            .ConfigureAwait(false);
     }
 
     private static Task JsonAsync(HttpListenerContext context, int status, object body) =>

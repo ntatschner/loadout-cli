@@ -416,6 +416,12 @@ public static class ConfigKeys
             Group: Groups.Instructions,
             IsFlag: true),
 
+        new("idea-objectivity", "How hard idea refinement questions your request: as-asked, balanced or challenge",
+            (c, _) => c.Ideas.ObjectivityLevel,
+            (c, _, v) => c.Ideas.ObjectivityLevel = OneOf(v, "as-asked", "balanced", "challenge"), false,
+            Sample: "challenge",
+            Group: Groups.Instructions),
+
         new("telemetry", "Tell launched agents to report token usage to this machine",
             (c, _) => Boolean(c.Telemetry.Enabled),
             (c, _, v) => c.Telemetry.Enabled = Flag(v), false,

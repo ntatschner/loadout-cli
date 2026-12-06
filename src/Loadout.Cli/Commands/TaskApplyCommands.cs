@@ -231,7 +231,8 @@ public sealed class IdeaApplyCommand : AsyncCommand<TaskApplyCommand.Settings>
 
         if (output.IsJson)
         {
-            output.WriteJson(Core.Ideas.IdeaOperations.Json(applied));
+            output.WriteJson(Core.Ideas.IdeaOperations.Json(
+                applied, await _ideas.MachineLevelAsync(cancellationToken).ConfigureAwait(false)));
 
             return refused is null ? CommandOutput.Success() : (int)refused.Code;
         }

@@ -5,7 +5,7 @@ using Loadout.Models.Results;
 
 namespace Loadout.Core.Ideas;
 
-/// <summary>What an agent answered to one round, as <see cref="IdeaSchema.Version3"/> has it.</summary>
+/// <summary>What an agent answered to one round, as <see cref="IdeaSchema.Version4"/> has it.</summary>
 public sealed class IdeaReply
 {
     [JsonPropertyName("contract")]
@@ -24,6 +24,11 @@ public sealed class IdeaReply
     /// <remarks>Optional in the schema, so a round from before there were types is still read.</remarks>
     [JsonPropertyName("type")]
     public string Type { get; set; } = string.Empty;
+
+    /// <summary>The objectivity level the agent says it worked at, or empty when it did not say.</summary>
+    /// <remarks>Required from idea/4, and empty in an answer to an earlier contract.</remarks>
+    [JsonPropertyName("level")]
+    public string Level { get; set; } = string.Empty;
 
     public sealed class ReplyQuestion
     {
@@ -56,6 +61,9 @@ public sealed class IdeaReply
 
         [JsonPropertyName("additions")]
         public List<ReplyAddition> Additions { get; set; } = [];
+
+        [JsonPropertyName("concerns")]
+        public List<ReplyConcern> Concerns { get; set; } = [];
 
         [JsonPropertyName("project")]
         public ReplyProject Project { get; set; } = new();
@@ -101,6 +109,29 @@ public sealed class IdeaReply
 
         [JsonPropertyName("why")]
         public string Why { get; set; } = string.Empty;
+    }
+
+    public sealed class ReplyConcern
+    {
+        [JsonPropertyName("what")]
+        public string What { get; set; } = string.Empty;
+
+        [JsonPropertyName("why")]
+        public string Why { get; set; } = string.Empty;
+
+        [JsonPropertyName("insteadDo")]
+        public string InsteadDo { get; set; } = string.Empty;
+
+        /// <summary>The layer it argues about, by id such as <c>L2</c> or by name, or empty.</summary>
+        [JsonPropertyName("layer")]
+        public string Layer { get; set; } = string.Empty;
+
+        /// <summary>The option it argues for, by id such as <c>L2b</c> or by title, or empty.</summary>
+        [JsonPropertyName("option")]
+        public string Option { get; set; } = string.Empty;
+
+        [JsonPropertyName("sources")]
+        public List<string> Sources { get; set; } = [];
     }
 
     public sealed class ReplyProject

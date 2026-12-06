@@ -127,7 +127,9 @@ public sealed class DashboardIdeasTests : IAsyncLifetime, IDisposable
         NewProject: "Lab watch",
         Only: [1, 3],
         Refine: true,
-        Note: "N2");
+        Note: "N2",
+        Level: "challenge",
+        Yes: true);
 
     [Fact]
     public void Each_verb_types_its_command_with_every_field_it_reads()
@@ -143,7 +145,8 @@ public sealed class DashboardIdeasTests : IAsyncLifetime, IDisposable
             ["keep"] = ("idea keep", ["status-page", "L1", "A2", "--project", "website"]),
             ["drop"] = ("idea drop", ["status-page", "L1", "A2", "--project", "website"]),
             ["improve"] = ("idea improve", ["status-page", "plan", "--request=- make it smaller", "--project", "website"]),
-            ["accept"] = ("idea accept", ["status-page", "--project", "website", "--new-project=Lab watch"]),
+            ["level"] = ("idea level", ["status-page", "challenge", "--project", "website"]),
+            ["accept"] = ("idea accept", ["status-page", "--project", "website", "--new-project=Lab watch", "--yes"]),
             ["move"] = ("idea move", ["status-page", "--project", "website", "--to", "homelab"]),
             ["remove"] = ("idea remove", ["status-page", "--project", "website"]),
             ["dump"] = ("idea dump add", ["--text=- a bullet from somewhere", "--project", "website"]),
@@ -168,6 +171,9 @@ public sealed class DashboardIdeasTests : IAsyncLifetime, IDisposable
 
         DashboardIdeas.Maps(Asking("accept") with { NewProject = null }).Arguments
             .Should().ContainInConsecutiveOrder("--to", "homelab");
+
+        DashboardIdeas.Maps(Asking("accept") with { Yes = false }).Arguments
+            .Should().NotContain("--yes", "only the page's own confirmation sends it");
 
         DashboardIdeas.Maps(Asking("apply") with { Only = null, To = null }).Arguments
             .Should().NotContain("--only").And.NotContain("--to");

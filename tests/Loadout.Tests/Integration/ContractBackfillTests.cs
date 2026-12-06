@@ -90,7 +90,7 @@ public sealed class ContractBackfillTests : IDisposable
     [Fact]
     public void The_manifest_names_every_plan_field_the_schema_has_and_nothing_else()
     {
-        using var schema = JsonDocument.Parse(IdeaSchema.Version3);
+        using var schema = JsonDocument.Parse(IdeaSchema.Version4);
         var fields = schema.RootElement.GetProperty("properties").GetProperty("plan").GetProperty("properties")
             .EnumerateObject().Select(property => property.Name);
 
