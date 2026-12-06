@@ -16,6 +16,7 @@
   import Patch from '../lib/components/Patch.svelte';
   import PlanViewer from '../lib/components/PlanViewer.svelte';
   import RunDepths from '../lib/components/RunDepths.svelte';
+  import RunLanded, { type RunLanding } from '../lib/components/RunLanded.svelte';
   import RunNumbers from '../lib/components/RunNumbers.svelte';
   import RunShape from '../lib/components/RunShape.svelte';
   import SayToNode from '../lib/components/SayToNode.svelte';
@@ -87,6 +88,30 @@
   });
 
   const criteria = $derived(criteriaOf(outcomes ?? []));
+
+  /* ---------- Where it landed, once it has merged anything ---------- */
+
+  // Read from 'team status', which asks git whether the merge has been
+  // pushed, so it is asked again whenever another branch is merged rather
+  // than on every poll of the run list.
+  let landed = $state<{ run: string; landing: RunLanding | null; problem: string | null } | null>(null);
+  const mergedCount = $derived(run?.merged?.length ?? 0);
+  const landedHere = $derived(landed?.run === id ? landed : null);
+
+  $effect(() => {
+    const of = id;
+
+    if (mergedCount === 0) {
+      return;
+    }
+
+    untrack(() => {
+      readJson<{ landing?: RunLanding | null }>('team status', [of]).then(
+        (read) => (landed = { run: of, landing: read.landing ?? null, problem: null }),
+        (error: Error) => (landed = { run: of, landing: null, problem: error.message }),
+      );
+    });
+  });
 
   /* ---------- What it said: the journal live, or one node's stream ---------- */
 
@@ -391,6 +416,20 @@
           <h2 class="ls-zone" id="tr-shape">Its shape</h2>
           <RunShape rounds={shape.rounds} end={shape.end} picked={node} onpick={(picked) => { node = picked; depth = 0; }} />
         </section>
+        {#if mergedCount > 0}
+          <section aria-labelledby="tr-landed">
+            <h2 class="ls-zone" id="tr-landed">Where it landed</h2>
+            {#if !landedHere}
+              <p class="calm" role="status">Reading…</p>
+            {:else if landedHere.landing}
+              <RunLanded run={run.id} landing={landedHere.landing} />
+            {:else if landedHere.problem}
+              <p class="calm" role="alert">Could not read where it landed: {landedHere.problem}</p>
+            {:else}
+              <p class="calm">Its journal does not say where the merges went. <code class="ls-cmd">$ loadout team status {run.id}</code></p>
+            {/if}
+          </section>
+        {/if}
         <section aria-labelledby="tr-done">
           <h2 class="ls-zone" id="tr-done">Done when</h2>
           {#if outcomes}

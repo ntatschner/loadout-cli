@@ -590,7 +590,10 @@ schedule can't be manual, and can't repeat faster than every five minutes.
 
 Choose a run to open its page: its shape (the lead's line, with the nodes each
 round briefed hanging from it), what it will be judged on, who is on it, its
-spend, a box to say something to the lead, and what you can do to it. Below
+spend, a box to say something to the lead, and what you can do to it. Once it
+has merged anything, **Where it landed** says which branch the work went into,
+in which repository, and whether it has been pushed. A run never pushes, so
+until you do, it tells you only this machine has the work. Below
 are five depths, on keys **1** to **5**:
 
 1. **What it said**: the journal as it's written, or one node's stream.
