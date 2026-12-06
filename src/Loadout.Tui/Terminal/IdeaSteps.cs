@@ -329,6 +329,35 @@ internal static class IdeaSteps
                 }
             }
 
+            if (plan.Concerns.Count > 0)
+            {
+                lines.Add(string.Empty);
+                lines.Add("  Concerns the agent raises; a kept one goes on the task as a constraint");
+
+                foreach (var concern in plan.Concerns)
+                {
+                    Say($"{concern.Id}  {concern.What}{Verdict(concern.Verdict, concern.Request)}", 2);
+                    Say($"Why: {concern.Why}", 6);
+                    Say($"Instead: {concern.InsteadDo}", 6);
+
+                    if (concern.Option.Length > 0)
+                    {
+                        Say($"Argues for {concern.Option}{(concern.Layer.Length > 0 ? $" in {concern.Layer}" : string.Empty)}", 6);
+                    }
+
+                    foreach (var source in concern.Sources)
+                    {
+                        Say($"Source: {source}", 6);
+                    }
+                }
+            }
+
+            if (IdeaWork.LevelWarning(plan) is { } warning)
+            {
+                lines.Add(string.Empty);
+                Say($"! {warning}");
+            }
+
             lines.Add(string.Empty);
             Say(plan.Project.IsNew
                 ? $"The agent thinks this is a project of its own{(plan.Project.Name.Length > 0 ? $", {plan.Project.Name}" : string.Empty)}."

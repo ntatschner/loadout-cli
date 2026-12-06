@@ -172,6 +172,7 @@ internal sealed class DialogIdeaPrompts : IIdeaPrompts
         // cannot be built on its own afterwards.
         var pieces = (verdict == IdeaVerdict.Later ? [] : plan.Layers.Select(l => (l.Id, Line: $"{l.Id}  {l.Name}")))
             .Concat(plan.Additions.Select(a => (a.Id, Line: $"{a.Id}  {a.Title}")))
+            .Concat(verdict == IdeaVerdict.Later ? [] : plan.Concerns.Select(c => (c.Id, Line: $"{c.Id}  {c.What}")))
             .ToList();
 
         using var dialog = new MarkedListDialog(
@@ -194,6 +195,7 @@ internal sealed class DialogIdeaPrompts : IIdeaPrompts
     {
         var pieces = plan.Layers.Select(l => (l.Id, Line: $"{l.Id}  {l.Name}"))
             .Concat(plan.Additions.Select(a => (a.Id, Line: $"{a.Id}  {a.Title}")))
+            .Concat(plan.Concerns.Select(c => (c.Id, Line: $"{c.Id}  {c.What}")))
             .Prepend((Id: IdeaWork.WholePlan, Line: "The whole plan"))
             .ToList();
 

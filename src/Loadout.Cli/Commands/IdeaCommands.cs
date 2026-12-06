@@ -715,15 +715,16 @@ public sealed class IdeaShowCommand : AsyncCommand<IdeaShowCommand.Settings>
         }
 
         var task = await _ideas.TaskOfAsync(place.Value!, cancellationToken).ConfigureAwait(false);
+        var machine = await _ideas.MachineLevelAsync(cancellationToken).ConfigureAwait(false);
 
         // JSON carries every option in full already; --full is for reading.
         if (output.IsJson)
         {
-            output.WriteJson(IdeaView.Of(place.Value!, read.Value!, task));
+            output.WriteJson(IdeaView.Of(place.Value!, read.Value!, task, machine));
         }
         else
         {
-            IdeaView.Write(output, place.Value!, read.Value!, settings.Full, task);
+            IdeaView.Write(output, place.Value!, read.Value!, settings.Full, task, machine);
         }
 
         return CommandOutput.Success();
@@ -813,6 +814,7 @@ public sealed class IdeaPlanCommand : AsyncCommand<IdeaPlanCommand.Settings>
                 changed = view.Changed,
                 undecided = view.Undecided,
                 gapFilled = view.GapFilled,
+                disagreements = view.Disagreements ?? [],
             });
 
             return CommandOutput.Success();
@@ -828,6 +830,11 @@ public sealed class IdeaPlanCommand : AsyncCommand<IdeaPlanCommand.Settings>
         if (view.Changed == true)
         {
             Console.Error.WriteLine($"{view.Path} has been edited since it was accepted; this is the file as it is now.");
+        }
+
+        foreach (var disagreement in view.Disagreements ?? [])
+        {
+            Console.Error.WriteLine($"{disagreement} Accepting asks you to confirm.");
         }
 
         Console.Out.Write(view.Markdown);
@@ -950,9 +957,11 @@ public sealed class IdeaRefineCommand : AsyncCommand<IdeaRefineCommand.Settings>
             return CommandOutput.Success();
         }
 
+        var machine = await _ideas.MachineLevelAsync(cancellationToken).ConfigureAwait(false);
+
         if (output.IsJson)
         {
-            output.WriteJson(IdeaView.Of(place.Value!, outcome.Record));
+            output.WriteJson(IdeaView.Of(place.Value!, outcome.Record, machine: machine));
 
             return CommandOutput.Success();
         }
@@ -962,7 +971,7 @@ public sealed class IdeaRefineCommand : AsyncCommand<IdeaRefineCommand.Settings>
             output.WriteLine($"[yellow]![/] {Markup.Escape(warning)}");
         }
 
-        IdeaView.Write(output, place.Value!, outcome.Record);
+        IdeaView.Write(output, place.Value!, outcome.Record, machine: machine);
 
         if (outcome.CostUsd > 0)
         {
@@ -1073,13 +1082,13 @@ public sealed class IdeaChooseCommand : AsyncCommand<IdeaChooseCommand.Settings>
 public sealed class IdeaPiecesSettings : IdeaSettings
 {
     [CommandArgument(1, "<pieces>")]
-    [Description("The layers and additions: L2, A1 and so on.")]
+    [Description("The layers, additions and concerns: L2, A1, C1 and so on.")]
     public string[] Pieces { get; init; } = [];
 }
 
 /// <summary>Keeps pieces of the plan.</summary>
-[Description("Keep layers or additions in an idea's plan. An addition is only in the plan once kept.")]
-[CommandMeta(CommandCategory.Workspace, Intent = "idea keep include add piece layer addition", Mutates = true)]
+[Description("Keep layers, additions or concerns in an idea's plan. An addition is only in the plan once kept; a kept concern goes on the task as a constraint.")]
+[CommandMeta(CommandCategory.Workspace, Intent = "idea keep include add piece layer addition concern", Mutates = true)]
 public sealed class IdeaKeepCommand : AsyncCommand<IdeaPiecesSettings>
 {
     private readonly IIdeaService _ideas;
@@ -1107,8 +1116,8 @@ public sealed class IdeaKeepCommand : AsyncCommand<IdeaPiecesSettings>
 }
 
 /// <summary>Drops pieces of the plan.</summary>
-[Description("Drop layers or additions from an idea's plan.")]
-[CommandMeta(CommandCategory.Workspace, Intent = "idea drop remove exclude piece layer addition", Mutates = true)]
+[Description("Drop layers, additions or concerns from an idea's plan. A dropped concern is never raised again.")]
+[CommandMeta(CommandCategory.Workspace, Intent = "idea drop remove exclude piece layer addition concern", Mutates = true)]
 public sealed class IdeaDropCommand : AsyncCommand<IdeaPiecesSettings>
 {
     private readonly IIdeaService _ideas;
@@ -1165,8 +1174,8 @@ public sealed class IdeaLaterCommand : AsyncCommand<IdeaPiecesSettings>
 }
 
 /// <summary>Asks for a piece of the plan, or the whole of it, to be reworked.</summary>
-[Description("Ask for a layer, an addition or the whole plan to be reworked in the next round.")]
-[CommandMeta(CommandCategory.Workspace, Intent = "idea improve rework change revise request feedback", Mutates = true)]
+[Description("Ask for a layer, an addition or the whole plan to be reworked in the next round, or answer a concern.")]
+[CommandMeta(CommandCategory.Workspace, Intent = "idea improve rework change revise request feedback concern rebuttal argue", Mutates = true)]
 public sealed class IdeaImproveCommand : AsyncCommand<IdeaImproveCommand.Settings>
 {
     private readonly IIdeaService _ideas;
@@ -1183,7 +1192,7 @@ public sealed class IdeaImproveCommand : AsyncCommand<IdeaImproveCommand.Setting
     public sealed class Settings : IdeaSettings
     {
         [CommandArgument(1, "<piece>")]
-        [Description("A layer or addition (L2, A1), or 'plan' for the whole of it.")]
+        [Description("A layer, addition or concern (L2, A1, C1), or 'plan' for the whole of it.")]
         public string Piece { get; init; } = string.Empty;
 
         [CommandArgument(2, "[request]")]
@@ -1283,6 +1292,16 @@ public sealed class IdeaAcceptCommand : AsyncCommand<IdeaAcceptCommand.Settings>
         [Description("The hash 'loadout idea plan --json' gave for the plan you read. Accepting is refused if the plan it would write is not that one.")]
         public string? PlanHash { get; init; }
 
+        /// <summary>Accept even though a kept concern argues for another option than the one chosen.</summary>
+        /// <remarks>
+        /// Without it, such a plan is asked about at a terminal and refused
+        /// anywhere else. The board and Studio ask with their own dialog and
+        /// then pass this.
+        /// </remarks>
+        [CommandOption("--yes")]
+        [Description("Accept without asking when a concern you kept disagrees with the option chosen in its layer.")]
+        public bool Yes { get; init; }
+
         /// <summary>The done-when to confirm: null to take the plan's, empty for none.</summary>
         internal IReadOnlyList<string>? DoneWhenGiven =>
             NoDoneWhen ? [] : DoneWhen.Length > 0 ? DoneWhen : null;
@@ -1354,15 +1373,57 @@ public sealed class IdeaAcceptCommand : AsyncCommand<IdeaAcceptCommand.Settings>
             reason = settled.Reason;
         }
 
+        var disagreements = IdeaWork.Disagreements(plan);
+
         if (settings.DryRun)
         {
             output.WriteLine(settings.NewProject is { Length: > 0 } made
                 ? $"Would make the project {Markup.Escape(made)} and put {Markup.Escape(place.Value!.Id)} on it as a task."
                 : $"Would put {Markup.Escape(place.Value!.Id)} on {Markup.Escape(destination!)} as a task. {Markup.Escape(reason)}");
             output.WriteLine(Markup.Escape(Confirming(settings.DoneWhenGiven, plan.DoneWhen, would: true)));
+
+            foreach (var constraint in IdeaWork.Constraints(plan))
+            {
+                output.WriteLine($"  Would carry the concern {Markup.Escape(constraint.Concern.Id)} as a constraint.");
+            }
+
+            foreach (var disagreement in disagreements)
+            {
+                output.WriteLine(
+                    $"[yellow]![/] {Markup.Escape(disagreement)} "
+                    + (settings.Yes ? "--yes accepts it anyway." : "Accepting would ask you to confirm, or need --yes."));
+            }
+
             output.WriteLine("Nothing was changed.");
 
             return CommandOutput.Success();
+        }
+
+        // Asked here, at a terminal, before anything is made. Anywhere else
+        // the service refuses, saying what disagrees and that --yes accepts
+        // it: a script that went ahead would build against a constraint the
+        // person may not have meant to keep.
+        var confirmed = settings.Yes;
+
+        if (!confirmed && disagreements.Count > 0 && settings.AllowsPrompting)
+        {
+            foreach (var disagreement in disagreements)
+            {
+                output.WriteLine($"[yellow]![/] {Markup.Escape(disagreement)}");
+            }
+
+            if (!_console.Confirm(
+                    "A concern you kept disagrees with the option chosen. Accept anyway, carrying both onto the task?",
+                    defaultValue: false))
+            {
+                output.WriteLine(
+                    $"{Markup.Escape(place.Value!.Id)} was not accepted. Choose the option the concern argues for, "
+                    + "or drop the concern, and accept again.");
+
+                return CommandOutput.Success();
+            }
+
+            confirmed = true;
         }
 
         if (settings.NewProject is { Length: > 0 } newName)
@@ -1386,7 +1447,8 @@ public sealed class IdeaAcceptCommand : AsyncCommand<IdeaAcceptCommand.Settings>
             settings.By is { Length: > 0 } who ? who : Environment.UserName,
             cancellationToken,
             settings.DoneWhenGiven,
-            settings.PlanHash).ConfigureAwait(false);
+            settings.PlanHash,
+            confirmed).ConfigureAwait(false);
 
         if (accepted.Failed)
         {
@@ -1707,6 +1769,121 @@ public sealed class IdeaTypeCommand : AsyncCommand<IdeaTypeCommand.Settings>
     }
 }
 
+/// <summary>Sets how hard an idea's next round questions the request, or hands it back to the machine's setting.</summary>
+/// <remarks>
+/// A command of its own rather than an option on <c>refine</c>, so the level
+/// can be changed and seen before a round is asked for. It applies from the
+/// next round; the plan already there keeps saying the level it was made at.
+/// </remarks>
+[Description("Set how hard an idea's refinement questions your request: as-asked, balanced or challenge, or default to follow idea-objectivity.")]
+[CommandMeta(CommandCategory.Workspace,
+    Intent = "idea level objectivity obedience challenge push back question concerns balanced as-asked",
+    Mutates = true,
+    Example = "status-page challenge")]
+public sealed class IdeaLevelCommand : AsyncCommand<IdeaLevelCommand.Settings>
+{
+    private readonly IIdeaService _ideas;
+    private readonly IProjectService _projects;
+    private readonly IAnsiConsole _console;
+
+    public IdeaLevelCommand(IIdeaService ideas, IProjectService projects, IAnsiConsole console)
+    {
+        _ideas = ideas;
+        _projects = projects;
+        _console = console;
+    }
+
+    public sealed class Settings : IdeaSettings
+    {
+        [CommandArgument(1, "<level>")]
+        [Description("as-asked, balanced or challenge; or default, to follow the machine's idea-objectivity setting.")]
+        public string Level { get; init; } = string.Empty;
+    }
+
+    /// <inheritdoc />
+    public override async Task<int> ExecuteAsync(
+        CommandContext context,
+        Settings settings,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        var output = new CommandOutput(_console, settings);
+        var toDefault = string.Equals(settings.Level.Trim(), IdeaLevels.Default, StringComparison.OrdinalIgnoreCase);
+        var level = toDefault ? null : IdeaLevels.Parse(settings.Level);
+
+        if (!toDefault && level is null)
+        {
+            return output.Fail(
+                $"'{settings.Level}' is not a level. Use {string.Join(", ", IdeaLevels.Names)}, "
+                + $"or {IdeaLevels.Default} to follow the machine's idea-objectivity setting.",
+                ExitCode.InvalidArguments);
+        }
+
+        var place = await settings.PlaceAsync(_ideas, _projects, cancellationToken).ConfigureAwait(false);
+
+        if (place.Failed)
+        {
+            return output.Fail(place);
+        }
+
+        var id = Markup.Escape(place.Value!.Id);
+        var machine = await _ideas.MachineLevelAsync(cancellationToken).ConfigureAwait(false);
+
+        if (settings.DryRun)
+        {
+            var read = await _ideas.ReadAsync(place.Value, cancellationToken).ConfigureAwait(false);
+
+            if (read.Failed)
+            {
+                return output.Fail(read);
+            }
+
+            if (read.Value!.Accepted is { } accepted)
+            {
+                return output.Fail(
+                    $"That idea has been accepted, onto {accepted.Project}, so it has no more rounds to set a level for.",
+                    ExitCode.InvalidArguments);
+            }
+
+            output.WriteLine(level is { } chosen
+                ? $"Would refine {id} at {IdeaLevels.Name(chosen)} from its next round. Nothing was changed."
+                : $"Would make {id} follow this machine's level, {IdeaLevels.Name(machine)}, from its next round. Nothing was changed.");
+
+            return CommandOutput.Success();
+        }
+
+        var set = await _ideas.SetLevelAsync(place.Value, level, cancellationToken).ConfigureAwait(false);
+
+        if (set.Failed)
+        {
+            return output.Fail(set);
+        }
+
+        if (output.IsJson)
+        {
+            output.WriteJson(IdeaView.Of(place.Value, set.Value!, machine: machine));
+
+            return CommandOutput.Success();
+        }
+
+        var now = IdeaWork.LevelOf(set.Value!, machine);
+
+        output.WriteLine(now.FromIdea
+            ? $"[green]+[/] {id} refines at {IdeaLevels.Name(now.Level)} from its next round."
+            : $"[green]+[/] {id} follows this machine's level, {IdeaLevels.Name(now.Level)}, from its next round.");
+
+        if (set.Value!.Plan is { } plan && IdeaWork.LevelChanged(set.Value, now.Level))
+        {
+            output.WriteLine(
+                $"  Its current plan was made at {IdeaLevels.Name(plan.Level ?? IdeaLevels.Fallback)}. "
+                + $"'loadout idea refine {id}' looks at it again at {IdeaLevels.Name(now.Level)}.");
+        }
+
+        return CommandOutput.Success();
+    }
+}
+
 /// <summary>Takes off a note no round has read yet.</summary>
 [Description("Take a note off an idea, by its number as 'idea show' lists it, while no round has read it.")]
 [CommandMeta(CommandCategory.Workspace,
@@ -1998,7 +2175,8 @@ internal static class IdeaChange
         var unknown = settings.Pieces
             .Where(piece => read.Value!.Plan is not { } plan
                 || !plan.Layers.Any(l => string.Equals(l.Id, piece, StringComparison.OrdinalIgnoreCase))
-                    && !plan.Additions.Any(a => string.Equals(a.Id, piece, StringComparison.OrdinalIgnoreCase)))
+                    && !plan.Additions.Any(a => string.Equals(a.Id, piece, StringComparison.OrdinalIgnoreCase))
+                    && !plan.Concerns.Any(c => string.Equals(c.Id, piece, StringComparison.OrdinalIgnoreCase)))
             .ToList();
 
         if (read.Value!.Plan is null)

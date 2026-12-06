@@ -47,7 +47,7 @@ public sealed class IdeaRefinerTests : IDisposable
     }
 
     [Fact]
-    public async Task The_agent_may_read_and_do_nothing_else()
+    public async Task The_agent_may_read_and_search_the_web_and_do_nothing_else()
     {
         var idea = (await _space.Ideas.CaptureAsync(null, "A status page", "me")).Value!;
         var launcher = new ScriptedDetachedLauncher(ScriptedDetachedLauncher.Result(Questions));
@@ -56,11 +56,12 @@ public sealed class IdeaRefinerTests : IDisposable
 
         var options = launcher.Options!;
         options.Permission.Should().Be(HeadlessPermission.DenyUnlessAllowed, "nothing asks, so nothing is allowed that is not named");
-        options.AllowedTools.Should().BeEquivalentTo(["Read", "Glob", "Grep"]);
+        options.AllowedTools.Should().BeEquivalentTo(["Read", "Glob", "Grep", "WebSearch", "WebFetch"],
+            "a concern may rest on current practice, at every level, and nothing it may use writes");
         options.DeniedTools.Should().Contain(["Write", "Edit", "Bash"]);
         options.IsolateMcpServers.Should().BeTrue();
         options.DisableHooks.Should().BeTrue();
-        options.OutputSchemaJson.Should().Be(IdeaSchema.Version3);
+        options.OutputSchemaJson.Should().Be(IdeaSchema.Version4);
     }
 
     [Fact]

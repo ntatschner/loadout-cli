@@ -3,6 +3,8 @@
   // step Accept goes through: what is shown is a preview of exactly what
   // accepting writes, and Confirm sends the hash of what was shown, so a plan
   // that changed while it was open is refused rather than written unread.
+  // When a kept concern disagrees with the option chosen, this is also the
+  // confirmation for that: the preview says so, and Confirm adds --yes.
   import Dialog from './Dialog.svelte';
   import HaloButton from './HaloButton.svelte';
   import PlanView from './PlanView.svelte';
@@ -30,7 +32,7 @@
   const actions = $derived(
     confirm
       ? [{
-          label: 'Confirm and accept',
+          label: plan?.disagreements?.length ? 'Accept anyway' : 'Confirm and accept',
           glyph: '✓',
           solid: !confirmReason,
           size: 'small' as const,

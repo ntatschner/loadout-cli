@@ -85,6 +85,21 @@ public sealed class IdeaRecord
     /// reason to say the last round failed.
     /// </summary>
     public IdeaAttempt? GapFillFailure { get; set; }
+
+    /// <summary>
+    /// The objectivity level this idea refines at, or null to follow the
+    /// machine's. Set with <c>loadout idea level</c>; a change applies from the
+    /// next round, and a plan already made keeps saying the level it was made at.
+    /// </summary>
+    public IdeaLevel? Level { get; set; }
+
+    /// <summary>
+    /// Concerns the person dropped from an earlier revision of the plan, oldest
+    /// first. Kept here because each revision replaces the plan, and a dropped
+    /// concern stays dropped whatever revision or level comes after: every
+    /// round is told each one, so it is not raised again.
+    /// </summary>
+    public List<IdeaConcern> DroppedConcerns { get; set; } = [];
 }
 
 /// <summary>Something the person added to an idea after dropping it in.</summary>
@@ -120,6 +135,12 @@ public sealed class IdeaAttempt
 
     /// <summary>What went wrong, or empty when nothing did.</summary>
     public string Error { get; set; } = string.Empty;
+
+    /// <summary>The objectivity level the round was sent at, or null for a round from before there were levels.</summary>
+    public IdeaLevel? Level { get; set; }
+
+    /// <summary>The level the agent said it worked at, or null when it did not say.</summary>
+    public IdeaLevel? Echo { get; set; }
 }
 
 /// <summary>One round of clarifying questions.</summary>
@@ -252,6 +273,18 @@ public sealed class IdeaPlan
     /// the person confirms them.
     /// </summary>
     public List<string> GapFilled { get; set; } = [];
+
+    /// <summary>
+    /// Where the agent thinks the request is not the best, safest or most
+    /// current way to do the job. Empty for a plan proposed before idea/4.
+    /// </summary>
+    public List<IdeaConcern> Concerns { get; set; } = [];
+
+    /// <summary>The objectivity level the round that proposed this was sent at, or null before there were levels.</summary>
+    public IdeaLevel? Level { get; set; }
+
+    /// <summary>The level the agent said it worked at, or null when it did not say.</summary>
+    public IdeaLevel? Echo { get; set; }
 }
 
 /// <summary>What the person has said about a piece of the plan.</summary>
@@ -332,6 +365,48 @@ public sealed class IdeaAddition
 
     public IdeaVerdict Verdict { get; set; } = IdeaVerdict.Undecided;
 
+    public string Request { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Something the agent thinks is wrong with the approach asked for: what, why,
+/// and what to do instead. Kept, dropped or argued with as an addition is.
+/// </summary>
+/// <remarks>
+/// The layer and option it argues for are kept by name and title rather than
+/// id, because ids are positions within one revision: at acceptance the
+/// concern is matched to whatever the latest revision calls them.
+/// </remarks>
+public sealed class IdeaConcern
+{
+    /// <summary><c>C1</c>, <c>C2</c> and on, within one revision.</summary>
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>What is wrong with the approach.</summary>
+    public string What { get; set; } = string.Empty;
+
+    /// <summary>Why it matters.</summary>
+    public string Why { get; set; } = string.Empty;
+
+    /// <summary>What to do instead.</summary>
+    public string InsteadDo { get; set; } = string.Empty;
+
+    /// <summary>The name of the layer it argues about, or empty when it names none.</summary>
+    public string Layer { get; set; } = string.Empty;
+
+    /// <summary>The title of the option it argues for, or empty when it names none.</summary>
+    public string Option { get; set; } = string.Empty;
+
+    /// <summary>Pages the concern rests on, as addresses, so the claim can be checked.</summary>
+    public List<string> Sources { get; set; } = [];
+
+    /// <summary>
+    /// Keep, drop or improve. Never later: a concern is about how this work is
+    /// done, and is not work of its own.
+    /// </summary>
+    public IdeaVerdict Verdict { get; set; } = IdeaVerdict.Undecided;
+
+    /// <summary>The person's rebuttal, when the verdict is improve.</summary>
     public string Request { get; set; } = string.Empty;
 }
 

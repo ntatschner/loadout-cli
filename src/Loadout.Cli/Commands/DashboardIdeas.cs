@@ -61,7 +61,7 @@ internal sealed class DashboardIdeas
 
     /// <summary>Every verb the page can send, for the tests that run each one.</summary>
     internal static IReadOnlyList<string> Verbs =>
-        ["add", "addto", "note-remove", "refine", "answer", "choose", "keep", "drop", "improve", "accept", "move", "remove", "dump", "apply"];
+        ["add", "addto", "note-remove", "refine", "answer", "choose", "keep", "drop", "improve", "level", "accept", "move", "remove", "dump", "apply"];
 
     /// <summary>How long an add with a refine is watched for its note before the page is answered anyway.</summary>
     internal static readonly TimeSpan AddPatience = TimeSpan.FromSeconds(30);
@@ -76,6 +76,7 @@ internal sealed class DashboardIdeas
     {
         var ideas = new List<object>();
         var listed = await _ideas.ListAsync(ct).ConfigureAwait(false);
+        var machine = await _ideas.MachineLevelAsync(ct).ConfigureAwait(false);
 
         foreach (var idea in listed.Succeeded ? listed.Value! : [])
         {
@@ -86,7 +87,7 @@ internal sealed class DashboardIdeas
                 ideas.Add(new
                 {
                     title = idea.Title,
-                    detail = IdeaView.Of(idea.Place, read.Value!),
+                    detail = IdeaView.Of(idea.Place, read.Value!, machine: machine),
                     moved = TaskTrace.Json(idea.Moved),
                 });
             }
@@ -391,13 +392,15 @@ internal sealed class DashboardIdeas
             "keep" => Line("idea keep", [id], asking.Pieces ?? [], list),
             "drop" => Line("idea drop", [id], asking.Pieces ?? [], list),
             "improve" => Line("idea improve", [id, asking.Piece ?? string.Empty, $"--request={asking.Request}"], list),
+            "level" => Line("idea level", [id, asking.Level ?? string.Empty], list),
             "accept" => Line(
                 "idea accept",
                 [id],
                 list,
                 asking.NewProject is { Length: > 0 } made ? [$"--new-project={made}"]
                     : asking.To is { Length: > 0 } to ? ["--to", to]
-                    : []),
+                    : [],
+                asking.Yes ? ["--yes"] : []),
             "move" when DashboardActions.Destination(asking.To, asking.ToGlobal) is { } to =>
                 Line("idea move", [id], list, to),
             "remove" => Line("idea remove", [id], list),

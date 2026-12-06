@@ -18,6 +18,8 @@ export interface PlanRead {
   changed?: boolean | null;
   undecided?: string[];
   gapFilled?: string[];
+  /** Kept concerns that argue for another option than the one chosen, said plainly; absent when none do. */
+  disagreements?: string[];
 }
 
 /** The list an idea or its task is on, as the idea commands name it. */
@@ -49,7 +51,16 @@ export function planSaid(plan: PlanRead): string {
   }
 }
 
-/** The words 'idea accept' adds to be held to the plan that was read. */
+/**
+ * The words 'idea accept' adds to be held to the plan that was read: its
+ * hash, and --yes when the plan shown said a kept concern disagrees with the
+ * option chosen. The dialog that showed it is the confirmation; without a
+ * terminal to ask on, accept refuses such a plan unless told it was given.
+ */
 export function holdWords(plan: PlanRead | null): string[] {
-  return plan?.state === 'preview' && plan.hash ? [`--plan-hash=${plan.hash}`] : [];
+  if (plan?.state !== 'preview' || !plan.hash) {
+    return [];
+  }
+
+  return plan.disagreements?.length ? [`--plan-hash=${plan.hash}`, '--yes'] : [`--plan-hash=${plan.hash}`];
 }

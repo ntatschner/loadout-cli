@@ -215,7 +215,7 @@ internal sealed class ContractBackfiller : IContractBackfiller
                 request.AgentName,
                 request.Model,
                 false),
-            IdeaRefiner.Allowed,
+            IdeaRefiner.Reading,
             DoneWhenSchema.Version1,
             DoneWhenSchema.Version,
             IdeaGapWork.Prompt(record, item.Project),

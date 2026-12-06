@@ -106,7 +106,7 @@ public sealed class DoneWhenProposalTests : IDisposable
         proposed.Value.CostUsd.Should().BeGreaterThan(0);
 
         launcher.Request!.WorkingDirectory.Should().Be(checkout);
-        launcher.Options!.AllowedTools.Should().Equal(IdeaRefiner.Allowed);
+        launcher.Options!.AllowedTools.Should().Equal(IdeaRefiner.Reading, "a proposal reads the checkout and nothing else, the web included");
         launcher.Options.DeniedTools.Should().Contain(["Write", "Edit", "Bash"]);
         launcher.Options.OutputSchemaJson.Should().Be(DoneWhenSchema.Version1);
         launcher.Pipe!.Written.ToString().Should().Contain("Logged out after a minute.");

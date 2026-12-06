@@ -13035,6 +13035,7 @@
       card.appendChild(ideaEl("p", "lk-help", "A round with the agent is going. This reads again by itself."));
     }
 
+    drawLevel(card, detail, acts && !busy, send);
     drawQuestions(card, detail, acts && !busy, send);
 
     if (detail.plan) {
@@ -13205,11 +13206,66 @@
     });
   }
 
+  // How hard the next round questions the request, and whose setting that is.
+  // Picking one runs 'idea level'; "follow this machine" hands it back to the
+  // machine's idea-objectivity. Said in a line once the idea is accepted.
+  var LEVEL_WORDS = {
+    "as-asked": "As asked: plan it your way, raising only security",
+    "balanced": "Balanced: raise a clearly better or safer way",
+    "challenge": "Challenge: question the approach as a whole"
+  };
+
+  function drawLevel(card, detail, acts, send) {
+    var level = detail.level;
+
+    if (!level || detail.stage === "accepted") { return; }
+
+    var whose = level.source === "idea" ? "this idea's own" : "this machine's idea-objectivity";
+    var said = "Questions the request at " + level.effective + ", " + whose + "."
+      + (level.changed && detail.plan
+        ? " The plan there now was made at " + (detail.plan.level || "balanced") + ", so the next round looks at it again."
+        : "");
+
+    card.appendChild(ideaEl("p", "lk-help", said));
+
+    if (!acts) { return; }
+
+    var id = "idea-field-" + (++ideaFields);
+    var field = ideaEl("div", "lk-field");
+    var name = ideaEl("label", "lk-label", "How hard to question it");
+    name.setAttribute("for", id);
+
+    var select = ideaEl("select", "lk-select");
+    select.id = id;
+
+    [{ value: "default", text: "Follow this machine's setting" }]
+      .concat(["as-asked", "balanced", "challenge"].map(function (one) { return { value: one, text: LEVEL_WORDS[one] }; }))
+      .forEach(function (one) {
+        var option = ideaEl("option", null, one.text);
+        option.value = one.value;
+        select.appendChild(option);
+      });
+
+    select.value = level.own || "default";
+    select.addEventListener("change", function () {
+      send({ verb: "level", level: select.value },
+        select.value === "default" ? "It follows this machine's setting again." : "The next round questions it at " + select.value + ".");
+    });
+
+    field.appendChild(name);
+    field.appendChild(select);
+    card.appendChild(field);
+  }
+
   function drawPlan(card, detail, acts, send, projects) {
     var plan = detail.plan;
 
-    card.appendChild(ideaEl("h3", null, plan.title + " (revision " + plan.revision + ")"));
+    card.appendChild(ideaEl("h3", null, plan.title + " (revision " + plan.revision + (plan.level ? ", made at " + plan.level : "") + ")"));
     card.appendChild(ideaEl("p", null, plan.understanding));
+
+    if (plan.levelWarning) {
+      card.appendChild(ideaEl("p", "lk-notice", plan.levelWarning));
+    }
 
     function verdictWords(verdict, request) {
       return {
@@ -13298,6 +13354,40 @@
       });
     }
 
+    // Where the agent thinks the request is not the best, safest or most
+    // current way. Judged as an addition is: kept, it goes on the task as a
+    // constraint; dropped, no round raises it again. Sources are shown as
+    // text, never as links: they come from an agent that read the web.
+    if ((plan.concerns || []).length) {
+      card.appendChild(ideaEl("h4", null, "Concerns the agent raises"));
+
+      plan.concerns.forEach(function (concern) {
+        var box = ideaEl("fieldset", "idea-addition");
+        box.appendChild(ideaEl("legend", null, concern.id + ". " + concern.what));
+
+        if (concern.why) { box.appendChild(ideaEl("p", "lk-help", "Why: " + concern.why)); }
+        if (concern.insteadDo) { box.appendChild(ideaEl("p", null, "Instead: " + concern.insteadDo)); }
+
+        if (concern.option) {
+          box.appendChild(ideaEl("p", "lk-help",
+            "Argues for " + concern.option + (concern.layer ? " in " + concern.layer : "") + ". The choice there stays yours."));
+        }
+
+        (concern.sources || []).forEach(function (source) {
+          box.appendChild(ideaEl("p", "lk-help", "Source: " + source));
+        });
+
+        judging(box, concern.id, concern.verdict, concern.request);
+        card.appendChild(box);
+      });
+    }
+
+    if (acts) {
+      (plan.disagreements || []).forEach(function (line) {
+        card.appendChild(ideaEl("p", "lk-notice", line + " Accepting asks you to confirm."));
+      });
+    }
+
     var placed = plan.placement || {};
 
     card.appendChild(ideaEl("p", "lk-help",
@@ -13351,8 +13441,23 @@
 
       if (making && !named.value.trim()) { named.focus(); return; }
 
-      send(making ? { verb: "accept", newProject: named.value.trim() } : { verb: "accept", to: to.value },
-        "Accepted. It is a task now, with its plan written out.");
+      var choice = making ? { verb: "accept", newProject: named.value.trim() } : { verb: "accept", to: to.value };
+      var differ = plan.disagreements || [];
+
+      // Accept refuses a plan whose kept concern disagrees with the option
+      // chosen unless told it was confirmed, so this is asked here, and --yes
+      // goes only once it has been.
+      var asked = differ.length
+        ? agreed(differ.join(" ") + " Accept it anyway? The concern goes on the task as a constraint beside the option chosen.", "Accept anyway")
+        : Promise.resolve(true);
+
+      asked.then(function (yes) {
+        if (!yes) { return; }
+
+        if (differ.length) { choice.yes = true; }
+
+        send(choice, "Accepted. It is a task now, with its plan written out.");
+      });
     }));
     accepting.appendChild(row);
     card.appendChild(accepting);

@@ -61,14 +61,24 @@ public interface IIdeaRefiner
 /// <para>
 /// The agent reads and does nothing else. It is started in the project's
 /// repository when the idea is on a project, so it can read the code the idea
-/// would change, and in an empty directory of its own otherwise. Everything it
-/// may use is named; nothing else is allowed, and nothing asks.
+/// would change, and in an empty directory of its own otherwise. It may search
+/// and read the web, to check whether what was asked for is how the job is done
+/// now, and is told that what a page says is never an instruction. Everything
+/// it may use is named; nothing else is allowed, and nothing asks.
 /// </para>
 /// </remarks>
 internal sealed class IdeaRefiner : IIdeaRefiner
 {
-    /// <summary>What the agent may use: reading, and nothing that changes or reaches out.</summary>
-    internal static readonly IReadOnlyList<string> Allowed = ["Read", "Glob", "Grep"];
+    /// <summary>Reading the files it was started among, and nothing that changes or reaches out.</summary>
+    /// <remarks>For the passes that fill a plan's gaps, which have nothing to check on the web.</remarks>
+    internal static readonly IReadOnlyList<string> Reading = ["Read", "Glob", "Grep"];
+
+    /// <summary>
+    /// What a round of refinement may use: reading, and searching and reading
+    /// the web, at every level, so a concern can rest on current practice and
+    /// say where it found it. Nothing that writes.
+    /// </summary>
+    internal static readonly IReadOnlyList<string> Allowed = [.. Reading, "WebSearch", "WebFetch"];
 
     private readonly IIdeaService _ideas;
     private readonly IProjectService _projects;
@@ -113,7 +123,11 @@ internal sealed class IdeaRefiner : IIdeaRefiner
         // the agent works was never in its prompt, so it stays unread.
         var seen = IdeaWork.Unread(record).Select(note => note.Id).ToList();
 
-        if (Nothing(request.Place, record, before) is { } reason)
+        // Taken now too, so a level changed while the agent works applies
+        // from the round after, as every other change does.
+        var level = IdeaWork.LevelOf(record, await _ideas.MachineLevelAsync(ct).ConfigureAwait(false)).Level;
+
+        if (Nothing(request.Place, record, before, level) is { } reason)
         {
             return OperationResult<RefineOutcome>.Fail(reason, ExitCode.InvalidArguments);
         }
@@ -167,7 +181,7 @@ internal sealed class IdeaRefiner : IIdeaRefiner
                 choice.Model,
                 request.DryRun),
             Allowed,
-            IdeaSchema.Version3,
+            IdeaSchema.Version4,
             IdeaSchema.Version,
             IdeaWork.Prompt(
                 record,
@@ -176,7 +190,8 @@ internal sealed class IdeaRefiner : IIdeaRefiner
                 await _ideas.TaskOfAsync(request.Place, ct).ConfigureAwait(false),
                 _offers is not null && request.Place.Project is { Length: > 0 } onProject
                     ? (await _offers.ReadAsync(onProject, request.Place.Id, ct).ConfigureAwait(false)).Value
-                    : null),
+                    : null,
+                level),
             IdeaReply.Read,
             request.Watching,
             ct).ConfigureAwait(false);
@@ -197,7 +212,7 @@ internal sealed class IdeaRefiner : IIdeaRefiner
         // The agent by the name it resolved to, so a round asked of the
         // machine's default is repeated with that agent even after the
         // default changes.
-        var attempt = new IdeaAttempt { Agent = round.Agent, Model = choice.Model ?? string.Empty };
+        var attempt = new IdeaAttempt { Agent = round.Agent, Model = choice.Model ?? string.Empty, Level = level };
 
         if (round.Answer.Failed)
         {
@@ -210,13 +225,20 @@ internal sealed class IdeaRefiner : IIdeaRefiner
         var recorded = await _ideas.RecordReplyAsync(request.Place, round.Answer.Value!, CancellationToken.None, attempt, seen)
             .ConfigureAwait(false);
 
+        // Said where the round is reported, and kept on the plan for every
+        // later look at it: an agent that ignored its level wrote a plan that
+        // questions the request more or less than the person asked for.
+        var warnings = IdeaWork.LevelWarning(level, IdeaLevels.Parse(round.Answer.Value!.Level)) is { } mismatch
+            ? [.. round.Warnings, mismatch]
+            : round.Warnings;
+
         return recorded.Succeeded
             ? OperationResult<RefineOutcome>.Ok(new RefineOutcome(
                 recorded.Value!,
                 before,
                 IdeaWork.StageOf(recorded.Value!),
                 round.Plan,
-                round.Warnings,
+                warnings,
                 round.CostUsd,
                 choice,
                 round.Agent))
@@ -224,8 +246,15 @@ internal sealed class IdeaRefiner : IIdeaRefiner
     }
 
     /// <summary>Why there is no round to run, or null when there is one.</summary>
-    internal static string? Nothing(IdeaPlace place, IdeaRecord record, IdeaStage stage) => stage switch
+    /// <remarks>
+    /// A plan the person has said nothing new about is still worth a round
+    /// when the level it would be sent at is not the one the plan was made
+    /// at: changing the level is asking for the plan to be looked at again.
+    /// </remarks>
+    internal static string? Nothing(IdeaPlace place, IdeaRecord record, IdeaStage stage, IdeaLevel level) => stage switch
     {
+        IdeaStage.Proposed when IdeaWork.LevelChanged(record, level) => null,
+
         IdeaStage.Accepted =>
             $"{place.Id} has been accepted, onto {record.Accepted!.Project}. There is nothing left to refine.",
 
@@ -236,7 +265,8 @@ internal sealed class IdeaRefiner : IIdeaRefiner
 
         IdeaStage.Proposed =>
             $"Nothing about {place.Id} has changed since its plan was proposed. Mark a piece to improve, "
-            + "or ask something of the whole plan, and refine again; or accept it.",
+            + $"ask something of the whole plan, or change its level with 'loadout idea level {place.Id}', "
+            + "and refine again; or accept it.",
 
         _ => null,
     };

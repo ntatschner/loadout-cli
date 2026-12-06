@@ -19,37 +19,38 @@ namespace Loadout.Models.Ideas;
 public static class IdeaSchema
 {
     /// <summary>The contract every answer names, so a stale one is refused rather than misread.</summary>
-    public const string Version = "idea/3";
+    public const string Version = "idea/4";
 
     /// <summary>
     /// The contracts before this one, still read. idea/1 had no done-when on
-    /// the plan and idea/2 no reference or context on a question: the same
-    /// shape, less those fields, so an answer naming either is read with them
-    /// empty.
+    /// the plan, idea/2 no reference or context on a question, and idea/3 no
+    /// level and no concerns: the same shape, less those fields, so an answer
+    /// naming any of them is read with them empty.
     /// </summary>
-    public static readonly IReadOnlyList<string> Earlier = ["idea/2", "idea/1"];
+    public static readonly IReadOnlyList<string> Earlier = ["idea/3", "idea/2", "idea/1"];
 
     /// <summary>The schema for <see cref="Version"/>.</summary>
     /// <remarks>
-    /// idea/2 with <c>relatesTo</c> and <c>context</c> on every question. Both
-    /// are required, so the validator makes the agent say what each question is
-    /// about; <c>relatesTo</c> may be empty for a question about nothing in
-    /// particular. <c>doneWhen</c> on the plan stays optional, so a plan without
-    /// one is still a plan; the person adds conditions at acceptance.
+    /// idea/3 with a top-level <c>level</c> and <c>plan.concerns</c>. The level
+    /// is the agent saying back which objectivity level it worked at, so a
+    /// round that ignored the one it was sent can be noticed. Concerns are
+    /// required on a plan, as additions are, and may be empty: making the
+    /// field required makes the agent decide, rather than forget, that there
+    /// is nothing to raise.
     /// <para>
-    /// <c>type</c> is optional too, and added without a new contract: an
-    /// answer without it is the same shape, and says nothing about the type,
-    /// which is what a round from before there were types meant.
+    /// <c>type</c> stays optional: an answer without it says nothing about
+    /// the type, which is what a round from before there were types meant.
     /// </para>
     /// </remarks>
-    public const string Version3 = """
+    public const string Version4 = """
         {
-          "title": "idea/3",
+          "title": "idea/4",
           "type": "object",
           "additionalProperties": false,
-          "required": ["contract", "understanding", "questions"],
+          "required": ["contract", "level", "understanding", "questions"],
           "properties": {
-            "contract": { "const": "idea/3" },
+            "contract": { "const": "idea/4" },
+            "level": { "enum": ["as-asked", "balanced", "challenge"] },
             "understanding": { "type": "string" },
             "type": { "enum": ["new-project", "feature", "bug-fix", "ci-cd", "release", "docs", "maintenance"] },
             "questions": { "type": "array", "items": {
@@ -62,7 +63,7 @@ public static class IdeaSchema
                 "relatesTo": { "type": "string" },
                 "context": { "type": "string" } } } },
             "plan": {
-              "type": "object", "additionalProperties": false, "required": ["title", "layers", "additions", "project"],
+              "type": "object", "additionalProperties": false, "required": ["title", "layers", "additions", "concerns", "project"],
               "properties": {
                 "title": { "type": "string" },
                 "layers": { "type": "array", "items": {
@@ -83,6 +84,15 @@ public static class IdeaSchema
                   "properties": {
                     "title": { "type": "string" },
                     "why": { "type": "string" } } } },
+                "concerns": { "type": "array", "items": {
+                  "type": "object", "additionalProperties": false, "required": ["what", "why", "insteadDo", "layer", "option", "sources"],
+                  "properties": {
+                    "what": { "type": "string" },
+                    "why": { "type": "string" },
+                    "insteadDo": { "type": "string" },
+                    "layer": { "type": "string" },
+                    "option": { "type": "string" },
+                    "sources": { "type": "array", "items": { "type": "string" } } } } },
                 "project": {
                   "type": "object", "additionalProperties": false, "required": ["slug", "is_new", "name", "reason"],
                   "properties": {

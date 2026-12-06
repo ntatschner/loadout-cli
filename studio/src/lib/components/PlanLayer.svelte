@@ -2,7 +2,8 @@
   // One layer of an idea's plan: its options side by side, with what is for
   // and against each, to be compared. Choose one, keep or drop the layer, or
   // ask for it to be reworked in a sentence. An addition is drawn the same
-  // way, without options. Once the idea is accepted it offers nothing.
+  // way, without options, and so is a concern, whose rework is the person's
+  // reply to it. Once the idea is accepted it offers nothing.
   //
   // A choice or a verdict shows the moment it is made, and goes back to what
   // it was if the command fails. Nothing here changes size when it does: the
@@ -12,6 +13,7 @@
   import HaloButton from './HaloButton.svelte';
   import Glyph from './Glyph.svelte';
   import { lineFor } from '../commandLine';
+  import { sourceLink } from '../ideas';
 
   interface Option {
     id: string;
@@ -29,6 +31,8 @@
     disabledReason?: string;
     layer?: { id: string; name: string; purpose?: string; chosen?: string | null; verdict?: string; options: Option[] };
     addition?: { id: string; title: string; why?: string; verdict?: string };
+    /** A concern the agent raised about the approach, kept, dropped or answered like an addition. */
+    concern?: { id: string; what: string; why?: string; insteadDo?: string; layer?: string | null; option?: string | null; sources?: string[]; verdict?: string };
     /** Each resolves true once the change is recorded and read back, and false when it was not. */
     onchoose?: (option: string) => Promise<boolean>;
     onverdict?: (verdict: 'Keep' | 'Drop' | 'Later') => Promise<boolean>;
@@ -37,11 +41,12 @@
     onrework?: (pending: boolean) => void;
   }
 
-  let { idea, where, accepted = false, disabledReason = undefined, layer = undefined, addition = undefined, onchoose = undefined, onverdict = undefined, onimprove = undefined, onrework = undefined }: Props = $props();
+  let { idea, where, accepted = false, disabledReason = undefined, layer = undefined, addition = undefined, concern = undefined, onchoose = undefined, onverdict = undefined, onimprove = undefined, onrework = undefined }: Props = $props();
 
-  const piece = $derived(layer ?? addition!);
+  const piece = $derived(layer ?? addition ?? concern!);
   const id = $derived(piece.id);
-  const name = $derived(layer ? layer.name : (addition?.title ?? ''));
+  const name = $derived(layer ? layer.name : addition ? addition.title : (concern?.what ?? ''));
+  const kind = $derived(layer ? 'Layer' : addition ? 'Addition' : 'Concern');
   // Made here and not yet read back: shown in place of what the idea says until it is.
   let choosing = $state<string | null>(null);
   let judging = $state<'Keep' | 'Drop' | 'Later' | 'Improve' | null>(null);
@@ -100,14 +105,30 @@
 
     reworking = false;
     request = '';
-    void judge('Improve', () => onimprove?.(text) ?? Promise.resolve(false), `Sent ${id} back to be reworked`);
+    void judge('Improve', () => onimprove?.(text) ?? Promise.resolve(false), concern ? `Sent your reply to ${id}` : `Sent ${id} back to be reworked`);
   }
 </script>
 
-<section class={['ls-layer', addition ? 'addition' : '', verdict === 'Drop' ? 'dropped' : ''].filter(Boolean).join(' ')} aria-label={`${addition ? 'Addition' : 'Layer'} ${id}: ${name}`} data-anchor={`piece:${id}`}>
+<section class={['ls-layer', addition || concern ? 'addition' : '', concern ? 'concern' : '', verdict === 'Drop' ? 'dropped' : ''].filter(Boolean).join(' ')} aria-label={`${kind} ${id}: ${name}`} data-anchor={`piece:${id}`}>
   <div class="lh"><span class="id">{id}</span><h4>{name}</h4><span class={`ls-tag ${verdictKind}`}>verdict: {verdict.toLowerCase()}</span></div>
   {#if addition}
     <p class="why">{addition.why ?? ''}</p>
+  {:else if concern}
+    {#if concern.why}<p class="why"><span class="ls-vh">Why: </span>{concern.why}</p>{/if}
+    {#if concern.insteadDo}<p class="instead"><b>Instead:</b> {concern.insteadDo}</p>{/if}
+    {#if concern.option}
+      <p class="argues">Argues for <b>{concern.option}</b>{concern.layer ? ` in ${concern.layer}` : ''}. The choice there stays yours.</p>
+    {:else if concern.layer}
+      <p class="argues">About {concern.layer}.</p>
+    {/if}
+    {#if concern.sources?.length}
+      <ul class="sources" aria-label={`Sources for ${id}`}>
+        {#each concern.sources as source, index (`s${index}`)}
+          {@const link = sourceLink(source)}
+          <li>{#if link}<a href={link} target="_blank" rel="noopener noreferrer">{source}</a>{:else}{source}{/if}</li>
+        {/each}
+      </ul>
+    {/if}
   {:else if layer?.purpose}
     <p class="purpose">{layer.purpose}</p>
   {/if}
@@ -149,12 +170,12 @@
         <!-- Additions only: a layer is part of the design and cannot be built on its own later. -->
         <HaloButton label="Later" size="small" glyph="⇥" cmd={lineFor('idea later', [idea, id, ...where])} {disabledReason} inactive={busy || verdict === 'Later'} onpress={() => void judge('Later', () => onverdict?.('Later') ?? Promise.resolve(false), `${id} becomes a task when you accept`)} />
       {/if}
-      <HaloButton label="Ask for it to be reworked" size="small" glyph="↻" cmd="says what should change, then sends it" {disabledReason} inactive={busy} onpress={() => (reworking = !reworking)} />
+      <HaloButton label={concern ? 'Reply to it' : 'Ask for it to be reworked'} size="small" glyph="↻" cmd={concern ? 'says what you think of it, then sends it' : 'says what should change, then sends it'} {disabledReason} inactive={busy} onpress={() => (reworking = !reworking)} />
     </div>
     <div class={['rework', reworking ? 'on' : ''].filter(Boolean).join(' ')}>
-      <textarea class="ls-text" id={area} rows="2" placeholder="What should change, in a sentence" aria-label={`What should change about ${id}`} bind:value={request}></textarea>
+      <textarea class="ls-text" id={area} rows="2" placeholder={concern ? 'Your answer to this concern, in a sentence' : 'What should change, in a sentence'} aria-label={concern ? `Your answer to ${id}` : `What should change about ${id}`} bind:value={request}></textarea>
       <div>
-        <HaloButton label="Send it back" next={`rework:${id}`} size="small" kind="needs" cmd={lineFor('idea improve', [idea, id, `--request=${request.trim() || '<what should change>'}`, ...where])} disabledReason={request.trim() ? disabledReason : 'say what should change'} inactive={busy} onpress={sendBack} />
+        <HaloButton label={concern ? 'Send your reply' : 'Send it back'} next={`rework:${id}`} size="small" kind="needs" cmd={lineFor('idea improve', [idea, id, `--request=${request.trim() || (concern ? '<your reply>' : '<what should change>')}`, ...where])} disabledReason={request.trim() ? disabledReason : concern ? 'say what you think of it' : 'say what should change'} inactive={busy} onpress={sendBack} />
       </div>
     </div>
   {/if}
