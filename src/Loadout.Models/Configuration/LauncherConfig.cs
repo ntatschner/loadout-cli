@@ -78,6 +78,20 @@ public sealed class LauncherConfig
 
     /// <summary>How Studio looks and is laid out: see <see cref="StudioSettings"/>.</summary>
     public StudioSettings Studio { get; set; } = new();
+
+    /// <summary>How ideas are refined: see <see cref="IdeaSettings"/>.</summary>
+    public IdeaSettings Ideas { get; set; } = new();
+}
+
+/// <summary>How ideas are refined on this machine, unless an idea says otherwise.</summary>
+public sealed class IdeaSettings
+{
+    /// <summary>
+    /// How hard a round of refinement questions what was asked for:
+    /// as-asked, balanced or challenge. An idea's own level, set with
+    /// <c>loadout idea level</c>, wins over this.
+    /// </summary>
+    public string ObjectivityLevel { get; set; } = "balanced";
 }
 
 /// <summary>

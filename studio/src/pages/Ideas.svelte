@@ -31,7 +31,7 @@
   import { runJob } from '../lib/jobs';
   import { BACKFILL_WORDS, fieldWord, backfillLine, backfillPatience, backfillSummary, markWord, type BackfillOutcome } from '../lib/backfill';
   import { router } from '../lib/router.svelte';
-  import { acceptWords, doneWhenLines, doneWhenWords, arrivalIn, gaps, keepUnchanged, needsChoice, nextStop, sendAnswers, stateWord, stopTarget, stopWords, TYPE_AGENT, TYPES, typeSaid, typeWord, type Arrival, type DumpItem, type Question, type Round } from '../lib/ideas';
+  import { acceptWords, doneWhenLines, doneWhenWords, arrivalIn, gaps, keepUnchanged, LEVEL_DEFAULT, LEVELS, levelChosen, levelSaid, levelWord, needsChoice, nextStop, sendAnswers, stateWord, stopTarget, stopWords, TYPE_AGENT, TYPES, typeSaid, typeWord, type Arrival, type DumpItem, type IdeaLevel, type Question, type Round } from '../lib/ideas';
   import { studio } from '../lib/state.svelte';
   import { ideaHref, listHref, movedSaid, whereSaid } from '../lib/tasks';
   import { toasts } from '../lib/toasts.svelte';
@@ -93,6 +93,18 @@
     verdict: string;
   }
 
+  /** Where the agent thinks the request is not the best, safest or most current way. */
+  interface Concern {
+    id: string;
+    what: string;
+    why: string;
+    insteadDo: string;
+    layer?: string | null;
+    option?: string | null;
+    sources?: string[];
+    verdict: string;
+  }
+
   interface Idea {
     id: string;
     project: string | null;
@@ -107,6 +119,15 @@
       understanding: string;
       layers: Layer[];
       additions: Addition[];
+      /** Absent on a plan from before idea/4. */
+      concerns?: Concern[];
+      /** The level it was made at, and what the agent said it worked at. */
+      level?: string | null;
+      echo?: string | null;
+      /** Said when the agent worked at another level than the one it was sent. */
+      levelWarning?: string | null;
+      /** Kept concerns that argue for another option than the one chosen. */
+      disagreements?: string[];
       placement: { slug: string; isNew: boolean; name: string; reason: string } | null;
       doneWhen?: string[];
       /** The fields a backfill pass wrote into this revision; emptied at acceptance. */
@@ -115,6 +136,10 @@
     /** The last backfill pass that could not fill its plan, when one could not. */
     gapFillFailure?: { when: string | null; error: string } | null;
     mark?: string | null;
+    /** How hard the next round questions the request, and whose setting that is. */
+    level?: IdeaLevel;
+    /** Concerns dropped in this and earlier revisions, each sent to every round so none comes back. */
+    droppedConcerns?: Concern[];
     /** What it is about, such as 'bug-fix', and who said so: 'rule', 'agent' or 'person'. */
     type?: string | null;
     typeBy?: string | null;
@@ -180,6 +205,18 @@
   let linkCount = $state(0);
   let releaseLinks = $state(true);
   const typeRelease = $derived(linkCount && releaseLinks ? ['--release-links'] : []);
+
+  const levelPicked = $derived(levelChosen(idea?.level));
+  const levelHint = $derived(levelSaid(idea?.level, idea?.plan?.level));
+
+  /** Sets how hard the idea's next round questions the request, or hands it back to the machine's setting. */
+  function relevel(value: string) {
+    if (!idea || value === levelPicked) {
+      return;
+    }
+
+    void record('idea level', [idea.id, value, ...where], 'The level was not changed.');
+  }
 
   /** Chooses the idea's type, or hands it back to the agent, and reads the idea again. */
   function retype(value: string) {
@@ -424,7 +461,7 @@
     return `Choosing ${option} for ${layer.id} was not recorded, so ${layer.chosen ? `${layer.chosen} is chosen again` : 'nothing is chosen'}.`;
   }
 
-  function verdictUndone(piece: Layer | Addition, to: string): string {
+  function verdictUndone(piece: Layer | Addition | Concern, to: string): string {
     return `${to} for ${piece.id} was not recorded, so its verdict is ${String(piece.verdict || 'undecided').toLowerCase()} again.`;
   }
 
@@ -826,6 +863,15 @@
             <label class="x"><input type="checkbox" name="type-release-links" bind:checked={releaseLinks} /> and stop waiting for what the new type does not need</label>
           {/if}
         </div>
+        <div class="itype">
+          <label for="idea-level">Level</label>
+          <select id="idea-level" class="ls-text" value={levelPicked} disabled={!!refused} title={lineFor('idea level', [idea.id, levelPicked, ...where])}
+            onchange={(event) => relevel((event.currentTarget as HTMLSelectElement).value)}>
+            <option value={LEVEL_DEFAULT}>follow this machine's setting</option>
+            {#each LEVELS as one (one)}<option value={one}>{levelWord(one)}</option>{/each}
+          </select>
+          <span class="x">{levelHint}</span>
+        </div>
       {/if}
       {#if !idea.accepted && idea.project}
         <BeforeThis id={idea.id} project={idea.project} revision={`${idea.type}:${idea.plan?.revision ?? 0}:${idea.stage}`} disabledReason={refused} run={record} onlinks={(count) => (linkCount = count)} />
@@ -857,9 +903,10 @@
         </section>
       {/if}
 
-      {#if idea.plan && (idea.plan.layers.length || idea.plan.additions.length)}
+      {#if idea.plan && (idea.plan.layers.length || idea.plan.additions.length || idea.plan.concerns?.length)}
         <section class="pblock" aria-labelledby="ip">
-          <h2 class="ls-zone" id="ip" tabindex="-1" data-anchor="zone:plan">The plan · revision {idea.plan.revision}</h2>
+          <h2 class="ls-zone" id="ip" tabindex="-1" data-anchor="zone:plan">The plan · revision {idea.plan.revision}{idea.plan.level ? ` · made at ${idea.plan.level}` : ''}</h2>
+          {#if idea.plan.levelWarning}<p role="note" class="warn"><span class="ls-tag needs">level</span> {idea.plan.levelWarning}</p>{/if}
           {#each idea.plan.layers as layer (layer.id)}
             <PlanLayer idea={idea.id} {where} {layer} accepted={!!idea.accepted} disabledReason={refused}
               onchoose={(option) => record('idea choose', [idea!.id, layer.id, option, ...where], chooseUndone(layer, option))}
@@ -874,6 +921,21 @@
                 onverdict={(verdict) => record(verdict === 'Keep' ? 'idea keep' : verdict === 'Later' ? 'idea later' : 'idea drop', [idea!.id, addition.id, ...where], verdictUndone(addition, verdict))}
                 onimprove={(request) => record('idea improve', [idea!.id, addition.id, `--request=${request}`, ...where], verdictUndone(addition, 'Sending it back'))}
                 onrework={(pending) => untrack(() => (reworks = { ...reworks, [addition.id]: pending }))} />
+            {/each}
+          {/if}
+          {#if idea.plan.concerns?.length}
+            <h3 class="sub" data-anchor="zone:concerns">Concerns the agent raises</h3>
+            <p class="hint">Keep one and it goes on the task as a constraint; drop one and no round raises it again; reply to argue with it.</p>
+            {#each idea.plan.concerns as concern (concern.id)}
+              <PlanLayer idea={idea.id} {where} {concern} accepted={!!idea.accepted} disabledReason={refused}
+                onverdict={(verdict) => record(verdict === 'Keep' ? 'idea keep' : 'idea drop', [idea!.id, concern.id, ...where], verdictUndone(concern, verdict))}
+                onimprove={(request) => record('idea improve', [idea!.id, concern.id, `--request=${request}`, ...where], verdictUndone(concern, 'Sending your reply'))}
+                onrework={(pending) => untrack(() => (reworks = { ...reworks, [concern.id]: pending }))} />
+            {/each}
+          {/if}
+          {#if !idea.accepted && idea.plan.disagreements?.length}
+            {#each idea.plan.disagreements as disagreement (disagreement)}
+              <p role="note" class="warn"><span class="ls-tag needs">disagrees</span> {disagreement} Accepting asks you to confirm.</p>
             {/each}
           {/if}
         </section>

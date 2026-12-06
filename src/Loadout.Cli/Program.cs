@@ -828,6 +828,7 @@ public static class Program
             idea.AddCommand<IdeaAcceptCommand>("accept");
             idea.AddCommand<IdeaDismissCommand>("dismiss");
             idea.AddCommand<IdeaTypeCommand>("type");
+            idea.AddCommand<IdeaLevelCommand>("level");
             idea.AddCommand<IdeaMoveCommand>("move");
             idea.AddCommand<IdeaRemoveCommand>("remove");
             idea.AddCommand<IdeaApplyCommand>("apply");

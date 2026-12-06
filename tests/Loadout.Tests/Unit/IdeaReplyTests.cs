@@ -89,7 +89,7 @@ public sealed class IdeaReplyTests
     [Fact]
     public void The_schema_offers_done_when_on_the_plan_without_requiring_it()
     {
-        using var schema = System.Text.Json.JsonDocument.Parse(IdeaSchema.Version3);
+        using var schema = System.Text.Json.JsonDocument.Parse(IdeaSchema.Version4);
         var plan = schema.RootElement.GetProperty("properties").GetProperty("plan");
 
         schema.RootElement.GetProperty("properties").GetProperty("contract").GetProperty("const").GetString()
@@ -132,7 +132,7 @@ public sealed class IdeaReplyTests
     [Fact]
     public void The_schema_requires_a_reference_and_context_on_every_question()
     {
-        using var schema = System.Text.Json.JsonDocument.Parse(IdeaSchema.Version3);
+        using var schema = System.Text.Json.JsonDocument.Parse(IdeaSchema.Version4);
         var question = schema.RootElement.GetProperty("properties").GetProperty("questions").GetProperty("items");
 
         question.GetProperty("required").EnumerateArray().Select(one => one.GetString())
@@ -140,7 +140,7 @@ public sealed class IdeaReplyTests
     }
 
     [Theory]
-    [InlineData("""{ "contract": "idea/4", "understanding": "", "questions": [] }""", "idea/4")]
+    [InlineData("""{ "contract": "idea/5", "understanding": "", "questions": [] }""", "idea/5")]
     [InlineData(null, "without an")]
     [InlineData("not json", "not valid JSON")]
     [InlineData("""{ "contract": "report/1", "understanding": "", "questions": [] }""", "report/1")]

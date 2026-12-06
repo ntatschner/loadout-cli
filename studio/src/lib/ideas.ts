@@ -479,3 +479,64 @@ export function arrivalIn(was: { questions: { id: string }[]; plan: { revision: 
 
   return null;
 }
+
+/** The objectivity levels, gentlest first, as 'idea level' takes them. */
+export const LEVELS = ['as-asked', 'balanced', 'challenge'] as const;
+
+/** What 'idea level' takes to make an idea follow the machine's idea-objectivity again. */
+export const LEVEL_DEFAULT = 'default';
+
+/** An idea's level, as 'idea show --json' says it: worked out by Loadout, never here. */
+export interface IdeaLevel {
+  effective: string;
+  /** 'idea' when the idea sets its own, 'machine' when it follows idea-objectivity. */
+  source: string;
+  own?: string | null;
+  /** True when the next round would be sent at a different level from the current plan's. */
+  changed?: boolean;
+}
+
+/** What the level picker shows as chosen: the idea's own, or default when it follows the machine. */
+export function levelChosen(level: IdeaLevel | null | undefined): string {
+  return level?.own ?? LEVEL_DEFAULT;
+}
+
+/** What each level does, in a few words, for the picker. */
+export function levelWord(level: string): string {
+  switch (level) {
+    case 'as-asked':
+      return 'as asked: plan it your way, raising only security';
+    case 'challenge':
+      return 'challenge: question the approach as a whole';
+    default:
+      return 'balanced: raise a clearly better or safer way';
+  }
+}
+
+/** Where the level comes from, and what changing it does to the plan there now, in a line. */
+export function levelSaid(level: IdeaLevel | null | undefined, planLevel: string | null | undefined): string {
+  if (!level) {
+    return '';
+  }
+
+  const whose = level.source === 'idea' ? "this idea's own" : `follows this machine's idea-objectivity, ${level.effective}`;
+
+  return level.changed
+    ? `${whose}; the plan there now was made at ${planLevel ?? 'balanced'}, so the next round looks at it again at ${level.effective}`
+    : whose;
+}
+
+/**
+ * A concern's source as a link, or null to show it as text. Only http and
+ * https: the address comes from an agent that read the web, and anything
+ * else, such as a javascript: address, is not something to make clickable.
+ */
+export function sourceLink(source: string): string | null {
+  try {
+    const url = new URL(source.trim());
+
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}

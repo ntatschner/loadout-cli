@@ -85,7 +85,8 @@ internal static class IdeaView
             : $"[yellow]The latest attempt{Markup.Escape(tried)} went wrong:[/] {Shown.Safely(failed.Error)}");
     }
 
-    public static object Of(IdeaPlace place, IdeaRecord record, Models.Tasks.TaskItem? task = null) => IdeaJson.Of(place, record, task);
+    public static object Of(IdeaPlace place, IdeaRecord record, Models.Tasks.TaskItem? task = null, IdeaLevel? machine = null) =>
+        IdeaJson.Of(place, record, task, machine);
 
     /// <param name="output">Where it is written.</param>
     /// <param name="place">Which idea, on which list.</param>
@@ -96,7 +97,14 @@ internal static class IdeaView
     /// hard to read.
     /// </param>
     /// <param name="task">Its task, for its type, or null to leave the type out.</param>
-    public static void Write(CommandOutput output, IdeaPlace place, IdeaRecord record, bool full = false, Models.Tasks.TaskItem? task = null)
+    /// <param name="machine">The machine's objectivity level, or null for the fallback.</param>
+    public static void Write(
+        CommandOutput output,
+        IdeaPlace place,
+        IdeaRecord record,
+        bool full = false,
+        Models.Tasks.TaskItem? task = null,
+        IdeaLevel? machine = null)
     {
         var stage = IdeaWork.StageOf(record);
 
@@ -104,6 +112,11 @@ internal static class IdeaView
             $"[bold]{Markup.Escape(place.Id)}[/] on {Markup.Escape(place.Where)}  {Marked(stage, IdeaWork.Unanswered(record).Count)}{Outdated(IdeaWork.OutdatedCount(record))}"
             + (task?.Type is { } type ? $"  {Markup.Escape(TaskTypeLine.Said(type, task.TypeBy))}" : string.Empty));
         output.WriteLine($"[dim]{Markup.Escape(record.Ask)}[/]");
+
+        if (record.Accepted is null)
+        {
+            output.WriteLine(LevelLine(record, machine));
+        }
 
         if (IdeaWork.FailureOf(record) is { } failed)
         {
@@ -256,6 +269,8 @@ internal static class IdeaView
                 }
             }
 
+            WriteConcerns(output, record, plan, full);
+
             output.WriteBlankLine();
             output.WriteLine(plan.DoneWhen.Count > 0
                 ? "  [bold]Done when[/] [dim]confirmed when you accept it; change them with idea accept --done-when[/]"
@@ -319,6 +334,7 @@ internal static class IdeaView
             [
                 $"loadout idea choose {id} <layer> <option>",
                 $"loadout idea keep|drop {id} <pieces>",
+                $"loadout idea level {id} as-asked|balanced|challenge|default",
                 $"loadout idea improve {id} <piece|plan> \"...\"",
                 $"loadout idea accept {id}",
             ],
@@ -336,6 +352,100 @@ internal static class IdeaView
         foreach (var line in next)
         {
             output.WriteLine($"  [dim]{line}[/]");
+        }
+    }
+
+    /// <summary>
+    /// The level the next round is sent at and where it comes from, and the
+    /// level the current plan was made at when that is different.
+    /// </summary>
+    private static string LevelLine(IdeaRecord record, IdeaLevel? machine)
+    {
+        var level = IdeaWork.LevelOf(record, machine);
+        var line = $"[dim]Level:[/] {IdeaLevels.Name(level.Level)} "
+            + (level.FromIdea ? "[dim](this idea's own)[/]" : "[dim](this machine's idea-objectivity)[/]");
+
+        if (record.Plan is { } plan && IdeaWork.LevelChanged(record, level.Level))
+        {
+            line += $"  [yellow]the current plan was made at {IdeaLevels.Name(plan.Level ?? IdeaLevels.Fallback)}; "
+                + "the next round uses the new level[/]";
+        }
+
+        return line;
+    }
+
+    /// <summary>The plan's concerns, the warning if the agent worked at another level, and any disagreement.</summary>
+    private static void WriteConcerns(CommandOutput output, IdeaRecord record, IdeaPlan plan, bool full)
+    {
+        if (IdeaWork.LevelWarning(plan) is { } warning)
+        {
+            output.WriteBlankLine();
+            output.WriteLine($"  [yellow]![/] {Markup.Escape(warning)}");
+        }
+
+        if (plan.Concerns.Count > 0)
+        {
+            output.WriteBlankLine();
+            output.WriteLine("  [bold]Concerns[/] [dim]keep, drop or improve each; kept ones go on the task as constraints[/]");
+
+            foreach (var concern in plan.Concerns)
+            {
+                output.WriteLine(
+                    $"  [bold]{concern.Id}[/] {Markup.Escape(concern.What)}  {Verdict(concern.Verdict, concern.Request)}");
+
+                if (concern.Why.Length > 0)
+                {
+                    output.WriteLine($"     [dim]Why: {Markup.Escape(concern.Why)}[/]");
+                }
+
+                if (concern.InsteadDo.Length > 0)
+                {
+                    output.WriteLine($"     [dim]Instead: {Markup.Escape(concern.InsteadDo)}[/]");
+                }
+
+                if (concern.Option.Length > 0)
+                {
+                    output.WriteLine($"     [dim]Argues for '{Markup.Escape(concern.Option)}' in {Markup.Escape(concern.Layer)}[/]");
+                }
+                else if (concern.Layer.Length > 0)
+                {
+                    output.WriteLine($"     [dim]About {Markup.Escape(concern.Layer)}[/]");
+                }
+
+                foreach (var source in concern.Sources)
+                {
+                    output.WriteLine($"     [dim]Source: {Markup.Escape(source)}[/]");
+                }
+            }
+        }
+
+        if (record.Accepted is null)
+        {
+            foreach (var disagreement in IdeaWork.Disagreements(plan))
+            {
+                output.WriteLine($"  [yellow]![/] {Markup.Escape(disagreement)} [dim]Accepting asks you to confirm.[/]");
+            }
+        }
+
+        var earlier = record.DroppedConcerns;
+
+        if (earlier.Count == 0)
+        {
+            return;
+        }
+
+        output.WriteBlankLine();
+        output.WriteLine(
+            $"  [dim]{earlier.Count} concern{(earlier.Count == 1 ? string.Empty : "s")} dropped in earlier revisions, "
+            + "sent to every round so none comes back"
+            + (full ? ":[/]" : $". --full lists {(earlier.Count == 1 ? "it" : "them")}.[/]"));
+
+        if (full)
+        {
+            foreach (var dropped in earlier)
+            {
+                output.WriteLine($"   - {Markup.Escape(dropped.What)}");
+            }
         }
     }
 

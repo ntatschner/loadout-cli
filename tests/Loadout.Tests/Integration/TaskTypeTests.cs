@@ -335,7 +335,7 @@ public sealed class TaskTypeTests : IDisposable
     [Fact]
     public void The_schema_offers_exactly_the_seven_types_and_does_not_require_one()
     {
-        using var schema = System.Text.Json.JsonDocument.Parse(Models.Ideas.IdeaSchema.Version3);
+        using var schema = System.Text.Json.JsonDocument.Parse(Models.Ideas.IdeaSchema.Version4);
         var root = schema.RootElement;
 
         root.GetProperty("properties").GetProperty("type").GetProperty("enum").EnumerateArray()

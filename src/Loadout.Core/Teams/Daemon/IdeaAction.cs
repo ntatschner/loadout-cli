@@ -16,7 +16,7 @@ namespace Loadout.Core.Teams.Daemon;
 /// command somebody would have typed.
 /// </para>
 /// </remarks>
-/// <param name="Verb">add, addto, note-remove, refine, answer, choose, keep, drop, improve, accept, move, remove, dump or apply.</param>
+/// <param name="Verb">add, addto, note-remove, refine, answer, choose, keep, drop, improve, level, accept, move, remove, dump or apply.</param>
 /// <param name="Id">The idea, or for apply the dump.</param>
 /// <param name="Project">The list it is on: a project's slug, or null for the workspace-wide one.</param>
 /// <param name="Text">A new idea, a note to add to one, or the notes to dump.</param>
@@ -33,6 +33,12 @@ namespace Loadout.Core.Teams.Daemon;
 /// <param name="ToGlobal">For move, true to send it to the workspace-wide list instead of a project.</param>
 /// <param name="Refine">For addto, true to start a round once the note is saved.</param>
 /// <param name="Note">Which note, for note-remove: its number as <c>idea show</c> lists it.</param>
+/// <param name="Level">For level: as-asked, balanced, challenge, or default to follow the machine's setting.</param>
+/// <param name="Yes">
+/// For accept, true once the page has shown its own confirmation that a kept
+/// concern disagrees with the option chosen. Without it, accept refuses such a
+/// plan, because nothing typed on the page's behalf has a terminal to ask on.
+/// </param>
 public sealed record IdeaAction(
     string Verb,
     string? Id = null,
@@ -50,4 +56,6 @@ public sealed record IdeaAction(
     IReadOnlyList<int>? Only = null,
     bool ToGlobal = false,
     bool Refine = false,
-    string? Note = null);
+    string? Note = null,
+    string? Level = null,
+    bool Yes = false);

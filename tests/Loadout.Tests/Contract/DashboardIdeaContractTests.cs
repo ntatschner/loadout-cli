@@ -42,7 +42,9 @@ public sealed class DashboardIdeaContractTests
             Request: "- smaller",
             To: verb == "accept" ? null : "homelab",
             NewProject: verb == "accept" ? "- Lab watch" : null,
-            Only: [1]));
+            Only: [1],
+            Level: "challenge",
+            Yes: true));
 
         using var loadout = new LoadoutProcess();
 

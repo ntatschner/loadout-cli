@@ -11,8 +11,9 @@ namespace Loadout.Core.Ideas;
 /// <para>
 /// The changes a person makes to an idea between rounds: <c>capture</c> drops
 /// a new one in, <c>answer</c>, <c>choose</c> and <c>judge</c> say what they
-/// make of what the agent asked and proposed, <c>dismiss</c> clears a failed
-/// round, and <c>remove</c> forgets the idea.
+/// make of what the agent asked and proposed, <c>level</c> sets how hard the
+/// next round questions the request, <c>dismiss</c> clears a failed round, and
+/// <c>remove</c> forgets the idea.
 /// </para>
 /// <para>
 /// Refining is not one of them. A round takes minutes and starts an agent, and
@@ -20,7 +21,7 @@ namespace Loadout.Core.Ideas;
 /// make all or nothing mean nothing.
 /// </para>
 /// </remarks>
-/// <param name="Op">capture, answer, choose, judge, dismiss or remove.</param>
+/// <param name="Op">capture, answer, choose, judge, level, dismiss or remove.</param>
 /// <param name="Project">The list the idea is on, or null for the workspace-wide one.</param>
 /// <param name="Id">The idea. For capture, an id to use, or null for one made from the text.</param>
 /// <param name="Text">For capture, the idea in the person's words.</param>
@@ -29,11 +30,12 @@ namespace Loadout.Core.Ideas;
 /// <param name="Answer">For answer, the answer.</param>
 /// <param name="Layer">For choose, the layer's id.</param>
 /// <param name="Option">For choose, the option, whole or as its letter.</param>
-/// <param name="Piece">For judge, a layer's or an addition's id, or <c>plan</c> for the whole of it.</param>
+/// <param name="Piece">For judge, a layer's, an addition's or a concern's id, or <c>plan</c> for the whole of it.</param>
 /// <param name="Verdict">For judge, keep, drop or improve.</param>
 /// <param name="Request">For judge, what to improve.</param>
 /// <param name="By">For capture, who is saying so.</param>
 /// <param name="Revision">The revision of the idea's record this was made from, or null to not check.</param>
+/// <param name="Level">For level, as-asked, balanced, challenge, or default to follow the machine's.</param>
 public sealed record IdeaOperation(
     string Op,
     string? Project = null,
@@ -48,20 +50,22 @@ public sealed record IdeaOperation(
     IdeaVerdict? Verdict = null,
     string? Request = null,
     string By = "",
-    string? Revision = null)
+    string? Revision = null,
+    string? Level = null)
 {
     public const string Capture = "capture";
     public const string Answering = "answer";
     public const string Choose = "choose";
     public const string Judge = "judge";
+    public const string SetLevel = "level";
     public const string Dismiss = "dismiss";
     public const string Remove = "remove";
 
     /// <summary>Every op a batch takes.</summary>
-    public static IReadOnlyList<string> Ops => [Capture, Answering, Choose, Judge, Dismiss, Remove];
+    public static IReadOnlyList<string> Ops => [Capture, Answering, Choose, Judge, SetLevel, Dismiss, Remove];
 
     /// <summary>The ops that change an idea's record and nothing else, which are made together per idea.</summary>
-    public static IReadOnlyList<string> Edits => [Answering, Choose, Judge, Dismiss];
+    public static IReadOnlyList<string> Edits => [Answering, Choose, Judge, SetLevel, Dismiss];
 
 }
 
@@ -111,7 +115,7 @@ public static class IdeaOperations
     public const int Most = TaskOperations.Most;
 
     private static readonly string[] Known =
-        ["op", "project", "id", "text", "title", "question", "answer", "layer", "option", "piece", "verdict", "request", "by", "revision"];
+        ["op", "project", "id", "text", "title", "question", "answer", "layer", "option", "piece", "verdict", "request", "by", "revision", "level"];
 
     /// <summary>Reads a JSON array of operations.</summary>
     /// <param name="json">The array.</param>
@@ -163,7 +167,9 @@ public static class IdeaOperations
     }
 
     /// <summary>An outcome as every surface writes it.</summary>
-    public static object Json(IdeaOutcome outcome)
+    /// <param name="outcome">The outcome.</param>
+    /// <param name="machine">The machine's objectivity level, for the idea's effective one; null for the fallback.</param>
+    public static object Json(IdeaOutcome outcome, IdeaLevel? machine = null)
     {
         ArgumentNullException.ThrowIfNull(outcome);
 
@@ -178,16 +184,16 @@ public static class IdeaOperations
             error = outcome.Error,
             code = (int)outcome.Code,
             revision = outcome.Revision,
-            idea = outcome.Record is { } record ? IdeaJson.Of(new IdeaPlace(outcome.Project, outcome.Id), record) : null,
+            idea = outcome.Record is { } record ? IdeaJson.Of(new IdeaPlace(outcome.Project, outcome.Id), record, machine: machine) : null,
         };
     }
 
     /// <summary>A batch as every surface writes it.</summary>
-    public static object Json(IdeaBatch batch)
+    public static object Json(IdeaBatch batch, IdeaLevel? machine = null)
     {
         ArgumentNullException.ThrowIfNull(batch);
 
-        return new { applied = batch.Applied, results = batch.Outcomes.Select(Json) };
+        return new { applied = batch.Applied, results = batch.Outcomes.Select(one => Json(one, machine)) };
     }
 
     private static OperationResult<IdeaOperation> One(JsonElement item, int index, string? project, string by)
@@ -249,6 +255,7 @@ public static class IdeaOperations
             IdeaOperation.Answering => ["id", "question", "answer"],
             IdeaOperation.Choose => ["id", "layer", "option"],
             IdeaOperation.Judge => ["id", "piece", "verdict"],
+            IdeaOperation.SetLevel => ["id", "level"],
             _ => ["id"],
         };
 
@@ -256,6 +263,16 @@ public static class IdeaOperations
         {
             return OperationResult<IdeaOperation>.Fail(
                 $"Operation {index} is {op} without '{missing}'. It needs {string.Join(", ", needs)}.", ExitCode.InvalidArguments);
+        }
+
+        if (op == IdeaOperation.SetLevel
+            && IdeaLevels.Parse(Text("level")) is null
+            && !string.Equals(Text("level")?.Trim(), IdeaLevels.Default, StringComparison.OrdinalIgnoreCase))
+        {
+            return OperationResult<IdeaOperation>.Fail(
+                $"Operation {index} has level '{Text("level")}'. It should be one of "
+                + $"{string.Join(", ", IdeaLevels.Names)}, or {IdeaLevels.Default}.",
+                ExitCode.InvalidArguments);
         }
 
         return OperationResult<IdeaOperation>.Ok(new IdeaOperation(
@@ -272,7 +289,8 @@ public static class IdeaOperations
             verdict,
             Text("request"),
             Text("by") is { Length: > 0 } named ? named : by,
-            Text("revision") is { Length: > 0 } revision ? revision : null));
+            Text("revision") is { Length: > 0 } revision ? revision : null,
+            Text("level")?.Trim()));
     }
 
     private static OperationResult<IReadOnlyList<IdeaOperation>> Refused(string why) =>

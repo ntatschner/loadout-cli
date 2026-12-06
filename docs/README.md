@@ -41,6 +41,7 @@ step, and every term explained the first time it appears.
 - [What it needs](dependencies.md) — the tools Loadout drives, and the libraries it ships with
 - [First run and configuration](first-run.md) — setup, `config.yaml`, environment and security profiles
 - [Commands](commands.md) — the whole command surface, editors, sessions, MCP servers
+- [How hard refinement questions you](idea-objectivity.md) — the idea levels, concerns, and what a kept concern does when you accept
 - [The launcher](launcher.md) — the terminal UI, keys and navigation
 - [Teams](teams.md) — several agents on one goal: the teams that ship, writing your own, watching a run
 - [The office](office.md) — the dashboard's building: a floor per run, what the rooms show, and making it look like yours
