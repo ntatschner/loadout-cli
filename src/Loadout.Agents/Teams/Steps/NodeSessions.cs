@@ -406,12 +406,21 @@ internal sealed class NodeSessions
                     [
                         .. Standing(team, request.Remediation, request.TrustedRemedies),
                         .. Core.Tools.ToolOffer.For(_tools, role.Id, request.Remediation, request.TrustedTools),
-                    ]),
+                    ],
+                    Writes: Writes(role.Id)),
                 ct).ConfigureAwait(false);
 
         var options = new HeadlessOptions(
-            Permission: Tier(definition.Mode, answered: policy is not null),
-            AllowedTools: allowed,
+            Permission: Tier(definition.Mode, answered: policy is not null, confined: CatalogueWriters.Contains(role.Id)),
+
+            // A bare file-writing rule handed to the agent is a write it
+            // approves itself, anywhere, and the scope above is never asked.
+            // Where the gate answers, the agent is not given them: a write it
+            // does not accept on its own comes to the gate, which allows what
+            // the role allows and refuses what lands outside the scope.
+            AllowedTools: policy is null
+                ? allowed
+                : [.. allowed.Where(rule => !NodePermissions.WritesFiles.Contains(rule))],
             DeniedTools: denied,
 
             // Named as the agent addresses a tool on the launcher's own
@@ -471,6 +480,30 @@ internal sealed class NodeSessions
     private static readonly HashSet<string> CatalogueWriters =
         new(StringComparer.Ordinal) { "role.tool-creator", "role.tool-refiner" };
 
+    /// <summary>The catalogue's drafts and inbox, the only parts of it a node may write.</summary>
+    private string[] CatalogueOpen() =>
+    [
+        Path.Combine(_paths.Paths.State, "tools", "drafts"),
+        Path.Combine(_paths.Paths.State, "tools", "inbox"),
+    ];
+
+    /// <summary>Where a node's file writes may land, whatever its role allows.</summary>
+    /// <remarks>
+    /// The registry's precondition, held at the gate for every node: nothing
+    /// of the catalogue but drafts and inbox. The creator and refiner are held
+    /// to those two alone, as their role files say: a draft is their whole
+    /// deliverable, and a node that wrote elsewhere would be doing other work.
+    /// </remarks>
+    private WriteScope Writes(string role)
+    {
+        var open = CatalogueOpen();
+
+        return new WriteScope(
+            [Path.Combine(_paths.Paths.State, "tools")],
+            open,
+            CatalogueWriters.Contains(role) ? open : null);
+    }
+
     /// <summary>
     /// The directories a node may write outside its tree: the team's own, and
     /// for the catalogue's creator and refiner its drafts and inbox.
@@ -491,10 +524,8 @@ internal sealed class NodeSessions
 
         if (CatalogueWriters.Contains(role))
         {
-            foreach (var one in new[] { "drafts", "inbox" })
+            foreach (var directory in CatalogueOpen())
             {
-                var directory = Path.Combine(_paths.Paths.State, "tools", one);
-
                 if (!dryRun)
                 {
                     Directory.CreateDirectory(directory);
@@ -592,9 +623,15 @@ internal sealed class NodeSessions
     /// only of allowed parts now runs. A dry run writes no policy, so it keeps
     /// the old tier.
     /// </para>
+    /// <para>
+    /// A role confined to some directories never has its edits accepted. The
+    /// agent accepts an edit anywhere in the node's own tree without asking,
+    /// so the tool catalogue's creator and refiner, which may write only its
+    /// drafts and inbox, are asked about every write instead.
+    /// </para>
     /// </remarks>
-    private static HeadlessPermission Tier(string? mode, bool answered) =>
-        string.Equals(mode, "implement", StringComparison.OrdinalIgnoreCase)
+    private static HeadlessPermission Tier(string? mode, bool answered, bool confined) =>
+        string.Equals(mode, "implement", StringComparison.OrdinalIgnoreCase) && !(confined && answered)
             ? HeadlessPermission.AcceptEdits
             : answered
                 ? HeadlessPermission.Ask

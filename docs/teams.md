@@ -242,6 +242,16 @@ edit it. So it may ask for things and it may never grant them.
   allow list does not stop one; `Agent` and `Task` are denied to every node
   whatever its role says. A lead in a trial run started one to write the code
   itself, and the run was over in a round.
+- **No node can write the tool catalogue** except its drafts and inbox. Its
+  verify records, audit log and versions are files, and a node that could write
+  them could forge any of them. A role allowed to write used to be allowed to
+  write anywhere, so a node that asked to write a verify record was told yes.
+  This is checked on the path, whatever the role allows or you agreed to, and
+  you are never asked about it. The tool creator and refiner may write only
+  drafts and inbox, so every write they make is checked rather than accepted
+  in their working tree. A node is not given a bare `Write` or `Edit` rule of
+  its own, because the agent would then approve a write anywhere without
+  asking; an implementer still has edits in its own tree accepted.
 - **A shell command is judged part by part.** `cd tree && dotnet test | tail -5`
   runs if every part is one the role allows, and is refused, naming the part, if
   any one is not — so an allowed first word no longer carries whatever follows

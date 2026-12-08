@@ -1345,6 +1345,72 @@ public sealed partial class TeamRunnerTests : IDisposable
         CatalogueReachIsOnlyDraftsAndInbox();
     }
 
+    [Fact]
+    public async Task Every_node_is_held_out_of_the_catalogue_and_its_creator_to_drafts_and_inbox()
+    {
+        // Reaching a directory is what the agent writes without asking. The
+        // gate is what it asks, and a role allowed Write was told yes to any
+        // path, the catalogue's verify records included.
+        var team = (await new TeamCatalogue().LoadAsync(null, null, await SpecialistsAsync())).Find("tool-works")!;
+        var creator = new Report(
+            "creator", ReportStatus.Done, "Drafted nothing; searched first.",
+            [new ReportDeliverable(DeliverableKind.File, "drafts/none")], [Passed], []);
+
+        _launcher.Script(
+            "role.project-lead",
+            Init("lead-1"),
+            Result(LeadRequests(new ReportRequest("creator", "Look at the inbox.", DeliverableKind.File, [])), 0.05m),
+            Result(LeadDone(), 0.09m),
+            Result(LeadDone(), 0.09m));
+        _launcher.Script("role.tool-creator", Init("creator-1"), Result(creator, 0.02m));
+
+        var outcome = (await RunAsync(team)).Value!;
+
+        var catalogue = Path.Combine(_paths.Paths.State, "tools");
+        var verified = Path.Combine(catalogue, "verified", "forged.yaml");
+        var draft = Path.Combine(catalogue, "drafts", "fix-it", "manifest.yaml");
+        string Input(string path) => System.Text.Json.JsonSerializer.Serialize(new { file_path = path });
+
+        var policies = Directory.GetFiles(outcome.Directory!, "policy-*.json")
+            .Select(one => NodePermissions.Read(one)!)
+            .ToList();
+
+        policies.Should().Contain(one => one.Role == "role.tool-creator");
+
+        foreach (var policy in policies)
+        {
+            NodePermissions.Decide(policy with { Allow = [.. policy.Allow, "Write"] }, "Write", Input(verified))
+                .Allowed.Should().BeFalse($"{policy.Node} may not write a verify record, whatever its rules say");
+        }
+
+        var held = policies.Single(one => one.Role == "role.tool-creator");
+
+        NodePermissions.Decide(held, "Write", Input(draft)).Allowed.Should().BeTrue();
+        NodePermissions.Decide(held, "Write", Input(Path.Combine(_paths.Paths.State, "elsewhere.txt")))
+            .Allowed.Should().BeFalse("the creator writes drafts and inbox and nothing else");
+
+        // And its agent is neither given a write it would approve itself, nor
+        // run accepting every edit in its tree without asking.
+        var options = _launcher.Requests.Single(one => one.Request.Specialists?.Contains("role.tool-creator") == true).Options;
+
+        options.AllowedTools.Should().NotContain(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+        options.Permission.Should().Be(HeadlessPermission.Ask);
+    }
+
+    [Fact]
+    public async Task An_implementer_still_has_its_edits_accepted_and_asks_about_anything_else()
+    {
+        _launcher.Script("role.project-lead", Init("lead-1"), Result(LeadRequests(AskImplementer()), 0.05m), Result(LeadDone(), 0.09m));
+        _launcher.Script("role.implementer", Init("impl-1"), Result(ImplementerDone(), 0.03m));
+
+        await RunAsync();
+
+        var options = _launcher.Requests.Single(one => one.Request.Specialists?.Contains("role.implementer") == true).Options;
+
+        options.Permission.Should().Be(HeadlessPermission.AcceptEdits, "its own tree is its to change");
+        options.AllowedTools.Should().NotContain("Write", "a bare rule would approve a write anywhere without the gate");
+    }
+
     private void CatalogueReachIsOnlyDraftsAndInbox()
     {
         var catalogue = Path.GetFullPath(Path.Combine(_paths.Paths.State, "tools"));

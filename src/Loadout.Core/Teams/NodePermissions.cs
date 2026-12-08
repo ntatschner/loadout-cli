@@ -37,6 +37,11 @@ namespace Loadout.Core.Teams;
 /// read in by the answerer from the run's directory on every call, so a rule
 /// agreed while one node was asking reaches the next node of the same role.
 /// </param>
+/// <param name="Writes">
+/// Where this node's file writes may land, whatever its rules allow. Null on a
+/// policy written before it was carried, which judges a write on its rules
+/// alone, as every policy did then.
+/// </param>
 public sealed record NodePolicy(
     string Run,
     string Node,
@@ -45,7 +50,117 @@ public sealed record NodePolicy(
     IReadOnlyList<string> Deny,
     bool Ask = false,
     IReadOnlyList<RemedyStanding>? Remedies = null,
-    IReadOnlyList<string>? Agreed = null);
+    IReadOnlyList<string>? Agreed = null,
+    WriteScope? Writes = null);
+
+/// <summary>Where a node's file writes may land, as full directory paths.</summary>
+/// <param name="Closed">
+/// Directories no write may land in, except inside one of <paramref name="Open"/>.
+/// </param>
+/// <param name="Open">Directories inside a closed one that stay writable.</param>
+/// <param name="Only">
+/// Where set, the only directories a write may land in at all. Null leaves the
+/// node's own rules and its agent to say where.
+/// </param>
+/// <remarks>
+/// <para>
+/// The tool catalogue is why this exists. Its verify records, audit log, heads
+/// and version directories are files, and the registry is safe only while a
+/// node can write nothing of it but drafts and inbox. A role allowed
+/// <c>Write</c> was allowed it everywhere, so any implementing node that asked
+/// to write a verify record was told yes.
+/// </para>
+/// <para>
+/// Judged before the rules and never put to a person: a node writing a verify
+/// record is a forged record however it was agreed to.
+/// </para>
+/// </remarks>
+public sealed record WriteScope(
+    IReadOnlyList<string> Closed,
+    IReadOnlyList<string> Open,
+    IReadOnlyList<string>? Only = null)
+{
+    /// <summary>
+    /// Why a write to this path is refused, or null where it may land there.
+    /// </summary>
+    /// <param name="path">The file the call would write, or null where it named none.</param>
+    /// <param name="locatable">
+    /// Whether a relative path can be trusted to resolve inside the node's own
+    /// tree. True for a shell redirection, whose relative path is the shell's
+    /// working directory; false for a file tool, which is always given a full one.
+    /// </param>
+    public string? Refusal(string? path, bool locatable = false)
+    {
+        if (path is not { Length: > 0 } named)
+        {
+            return "That write names no file, so where it lands cannot be checked. Name the file in full.";
+        }
+
+        named = named.Trim().Trim('"', '\'');
+
+        if (!Path.IsPathFullyQualified(named))
+        {
+            // Relative to whatever the agent's working directory is, which this
+            // process cannot see. A node confined to some directories has to
+            // say which; anyone else writing into its own tree is fine, as
+            // long as the path cannot climb out of it or expand into elsewhere.
+            if (Only is not null || !locatable
+                || named.Contains("..", StringComparison.Ordinal)
+                || named.StartsWith('~')
+                || named.Contains('$', StringComparison.Ordinal)
+                || named.Contains('%', StringComparison.Ordinal))
+            {
+                return $"'{named}' is not a full path, so where it lands cannot be checked. Name the file in full.";
+            }
+
+            return null;
+        }
+
+        string full;
+
+        try
+        {
+            full = Path.GetFullPath(named);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return $"'{named}' is not a path that can be checked.";
+        }
+
+        if (Only is not null && !Only.Any(one => Inside(full, one)))
+        {
+            return $"This role writes only in {string.Join(" and ", Only)}, and '{named}' is not in them. "
+                + "Report what you needed to write and why, rather than finding another way to write it.";
+        }
+
+        if (Closed.Any(one => Inside(full, one)) && !Open.Any(one => Inside(full, one)))
+        {
+            return $"'{named}' is in a directory no team node may write, outside {string.Join(" and ", Open)}. "
+                + "Report what you needed to write and why, rather than finding another way to write it.";
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether a full path is the directory or anything under it.</summary>
+    /// <remarks>
+    /// By whole directory names, so <c>tools/drafts-old</c> is not inside
+    /// <c>tools/drafts</c>, and without regard to case where the file system
+    /// ignores it: a guard that <c>Tools/Verified</c> walked round on Windows
+    /// would be no guard.
+    /// </remarks>
+    internal static bool Inside(string full, string directory)
+    {
+        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        var path = Path.TrimEndingDirectorySeparator(full);
+
+        return string.Equals(path, root, comparison)
+            || path.StartsWith(root + Path.DirectorySeparatorChar, comparison);
+    }
+}
 
 /// <summary>
 /// One of a team's remedies, and what was decided about it before the node
@@ -812,6 +927,16 @@ public static partial class NodePermissions
         }
     }
 
+    /// <summary>The agent's tools that write a file, which a write scope is read against.</summary>
+    public static readonly IReadOnlySet<string> WritesFiles =
+        new HashSet<string>(StringComparer.Ordinal) { "Write", "Edit", "MultiEdit", "NotebookEdit" };
+
+    /// <summary>
+    /// What a refusal by the write scope names as its rule: a decision, so it
+    /// is never put to a person.
+    /// </summary>
+    public const string WriteScopeRule = "write-scope";
+
     /// <summary>A node name as a file name: instance names carry a slash.</summary>
     public static string FileSafe(string node) => Safe(node);
 
@@ -866,6 +991,14 @@ public static partial class NodePermissions
         ArgumentException.ThrowIfNullOrWhiteSpace(tool);
 
         var target = Target(inputJson);
+
+        // Before the rules, and decided rather than left to ask: a role that
+        // allows Write, or a person who agreed to it, cannot reach a directory
+        // no node may write.
+        if (policy.Writes is { } scope && WritesFiles.Contains(tool) && scope.Refusal(target) is { } refused)
+        {
+            return new PermissionDecision(false, refused, WriteScopeRule);
+        }
 
         return tool is "Bash" or "PowerShell" && target is { Length: > 0 }
             ? DecideShell(policy, tool, target)
@@ -928,7 +1061,8 @@ public static partial class NodePermissions
 
         foreach (var part in parts)
         {
-            var (words, writes) = Redirected(part);
+            var targets = new List<string>();
+            var (words, writes) = Redirected(part, targets);
 
             words = Unassigned(words);
 
@@ -945,6 +1079,19 @@ public static partial class NodePermissions
                     false,
                     $"'{Shorten(part)}' writes a file with >, and the {policy.Role} role may not write "
                     + "files. Report what you needed and why, and let whoever briefed you decide.",
+                    Blocked: several ? Shorten(part) : null);
+            }
+
+            // A redirection is a write like any other, and lands where its
+            // target says. Relative is the shell's own directory, which is the
+            // node's tree.
+            if (policy.Writes is { } scope
+                && targets.Select(one => scope.Refusal(one, locatable: true)).FirstOrDefault(one => one is not null) is { } refused)
+            {
+                return new PermissionDecision(
+                    false,
+                    $"'{Shorten(part)}' writes a file with >. {refused}",
+                    WriteScopeRule,
                     Blocked: several ? Shorten(part) : null);
             }
 
@@ -1400,7 +1547,11 @@ public static partial class NodePermissions
     /// cost nothing. Anything else with a <c>&gt;</c> is a file being written.
     /// Reading one with <c>&lt;</c> is reading.
     /// </remarks>
-    internal static (string Words, bool Writes) Redirected(string part)
+    internal static (string Words, bool Writes) Redirected(string part) => Redirected(part, null);
+
+    /// <param name="part">One part of a command.</param>
+    /// <param name="written">Where given, collects every file a redirection writes.</param>
+    internal static (string Words, bool Writes) Redirected(string part, List<string>? written)
     {
         var words = new StringBuilder();
         var writes = false;
@@ -1475,9 +1626,21 @@ public static partial class NodePermissions
 
             var from = j;
 
-            while (j < part.Length && part[j] != ' ')
+            // A quoted target is one word however many spaces it holds: a
+            // home directory with a space in it is still the home directory.
+            if (j < part.Length && part[j] is '"' or '\'')
             {
-                j++;
+                var closing = part[j];
+
+                j = part.IndexOf(closing, j + 1);
+                j = j < 0 ? part.Length : j + 1;
+            }
+            else
+            {
+                while (j < part.Length && part[j] != ' ')
+                {
+                    j++;
+                }
             }
 
             var target = part[from..j];
@@ -1485,6 +1648,7 @@ public static partial class NodePermissions
             if (!reads && target is not ("/dev/null" or "nul" or "NUL" or "$null"))
             {
                 writes = true;
+                written?.Add(target);
             }
 
             i = j - 1;
@@ -1634,7 +1798,7 @@ public static partial class NodePermissions
                 return null;
             }
 
-            foreach (var name in (string[])["command", "file_path", "path", "url", "pattern"])
+            foreach (var name in (string[])["command", "file_path", "notebook_path", "path", "url", "pattern"])
             {
                 if (document.RootElement.TryGetProperty(name, out var value)
                     && value.ValueKind == JsonValueKind.String

@@ -191,7 +191,9 @@ public sealed record ToolOffered(ToolRecord Record, ToolVersion Version, string 
 /// Precondition: a node may write only <c>Root()/drafts</c> and
 /// <c>Root()/inbox</c>. The verify records, the audit log, the heads and the
 /// version directories are safe only while that holds; a node given the whole
-/// root could forge any of them.
+/// root could forge any of them. Held for team nodes by the
+/// <see cref="Teams.WriteScope"/> in each node's policy, which the permission
+/// gate reads before any rule.
 /// </para>
 /// </remarks>
 public sealed partial class ToolRegistry : IToolRegistry
