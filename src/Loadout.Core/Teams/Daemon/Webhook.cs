@@ -292,6 +292,8 @@ public sealed record ChoosableDoneWhen(string Text, IReadOnlyList<string> Teams)
 /// For a run that left work for later: which follow-ups to accept or dismiss,
 /// such as F1, which is <c>team follow-ups accept</c> or <c>dismiss</c>.
 /// </param>
+/// <param name="Role">For taking back a grant: the role it was given to.</param>
+/// <param name="Rule">For taking back a grant: the rule, as <c>team grants</c> lists it.</param>
 /// <remarks>
 /// One shape for all five because they all end the same way: the daemon runs
 /// the command somebody would have typed. Nothing here decides what any of
@@ -313,7 +315,9 @@ public sealed record RunAction(
     IReadOnlyList<string>? Answers = null,
     bool WithoutAnswers = false,
     IReadOnlyList<string>? Checks = null,
-    IReadOnlyList<string>? FollowUps = null);
+    IReadOnlyList<string>? FollowUps = null,
+    string? Role = null,
+    string? Rule = null);
 
 /// <summary>
 /// Letting something outside this machine start a run.

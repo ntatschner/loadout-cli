@@ -8,6 +8,7 @@
   import Dialog from '../lib/components/Dialog.svelte';
   import DoneWhen from '../lib/components/DoneWhen.svelte';
   import Gate from '../lib/components/Gate.svelte';
+  import Grants from '../lib/components/Grants.svelte';
   import FollowUps from '../lib/components/FollowUps.svelte';
   import Handover from '../lib/components/Handover.svelte';
   import HaloButton from '../lib/components/HaloButton.svelte';
@@ -22,12 +23,12 @@
   import SayToNode from '../lib/components/SayToNode.svelte';
   import Signal from '../lib/components/Signal.svelte';
   import Spend from '../lib/components/Spend.svelte';
-  import { readJson, teamApi, type NodeDiff, type Outcome, type Run, type StreamStep } from '../lib/api';
+  import { readJson, teamApi, type NodeDiff, type Outcome, type Run, type RunGrant, type StreamStep } from '../lib/api';
   import { diffLines, type OutboxRead } from '../lib/files';
   import { runJob } from '../lib/jobs';
   import { router } from '../lib/router.svelte';
   import { studio } from '../lib/state.svelte';
-  import { acceptFollowUp, answerGate, carryOn, checkOff, close, dismissFollowUp, forget, hold, pickUp, runLines, setBudget, stop, tellLead } from '../lib/teamsAct';
+  import { acceptFollowUp, answerGate, revokeGrant, carryOn, checkOff, close, dismissFollowUp, forget, hold, pickUp, runLines, setBudget, stop, tellLead } from '../lib/teamsAct';
   import { criteriaOf, crewOf, duration, gateOf, livenessOf, runWord, shapeOf, summaryOf, unowned } from '../lib/teamsData';
   import { money, type JournalLine } from '../lib/teams';
   import { lineFor } from '../lib/commandLine';
@@ -43,6 +44,10 @@
   let depth = $state(0);
   let node = $state<string | null>(null);
   let outcomes = $state<Outcome[] | null>(null);
+  // What its nodes may do without asking, read again whenever the run moves
+  // on, which is when a "don't ask again" can have been answered.
+  let grants = $state<{ run: string; list: RunGrant[] } | null>(null);
+  const grantsHere = $derived(grants?.run === id ? grants.list : []);
   let problem = $state<string | null>(null);
   let budget = $state('');
   let changing = $state(false);
@@ -84,10 +89,19 @@
 
     untrack(() => {
       teamApi.outcomes(id).then((read) => (outcomes = read), () => (outcomes = null));
+      void readGrants(id);
     });
   });
 
   const criteria = $derived(criteriaOf(outcomes ?? []));
+
+  async function readGrants(run: string) {
+    try {
+      grants = { run, list: (await teamApi.grants(run)).grants };
+    } catch {
+      grants = null;
+    }
+  }
 
   /* ---------- Where it landed, once it has merged anything ---------- */
 
@@ -403,6 +417,15 @@
         disabledReason={watch}
         onaccept={(id) => acceptFollowUp(run.id, id)}
         ondismiss={(id, why) => dismissFollowUp(run.id, id, why)}
+      />
+    {/if}
+
+    {#if grantsHere.length}
+      <Grants
+        run={run.id}
+        grants={grantsHere}
+        disabledReason={watch}
+        onrevoke={(role, rule) => revokeGrant(run.id, role, rule, () => readGrants(run.id))}
       />
     {/if}
 

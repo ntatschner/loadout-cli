@@ -298,6 +298,13 @@ edit it. So it may ask for things and it may never grant them.
   does a question written by a build from before this. "Don't ask again" names
   what it agrees to in words too, as "'git status' commands", while the rule
   it stores is the same as before.
+- **What you said "don't ask again" to stays in view.** `loadout team grants
+  <run>` lists each one by role, with when you gave it, and the run's page in
+  Studio shows the same list under "Allowed without asking". `loadout team
+  grants revoke <run> --role <role> --rule <rule>` takes one back, or Revoke on
+  the page does. A node still running asks you again at its next call like it,
+  because its permissions are read from the run on every call. A call already
+  allowed is not undone.
 - **A worker's settings are screened** exactly as a launch's are, by the same
   code: a node cannot be given a setting a launch could not.
 

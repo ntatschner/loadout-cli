@@ -72,7 +72,9 @@ public sealed class DashboardVerbContractTests
         Budget: "40",
         Answers: ["- merge them by hand", "yes"],
         Checks: ["1", "- End run checked by hand"],
-        FollowUps: ["F1", "F2"]);
+        FollowUps: ["F1", "F2"],
+        Role: "role.implementer",
+        Rule: "Bash(git status:*)");
 
     [BuiltCliTheory]
     [MemberData(nameof(Verbs))]

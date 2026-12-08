@@ -151,6 +151,8 @@
 | `loadout team follow-ups list [run]` | The work finished runs left for later. Each is held on its run as F1, F2 and so on until you accept or dismiss it; without a run, this lists every run with some still waiting |
 | `loadout team follow-ups accept <run> <id>...` | Make follow-ups into tasks on the run's project, each with the run as its source. `task move` takes one elsewhere afterwards |
 | `loadout team follow-ups dismiss <run> <id>... [--why <text>]` | Decide against follow-ups, so they stop waiting and are never offered again |
+| `loadout team grants [run]` | What a run may do without asking you again: each "yes, and don't ask again" answered during it, by role, with when it was given |
+| `loadout team grants revoke <run> --role <role> --rule <rule>` | Take one back, or several with `--all` (narrowed by `--role`). Nodes still running ask you again at their next call like it |
 | `loadout team run <team> "<goal>" --follows <run>` | Carry on from a run that ended short: its lead is told how that one ended, what stopped it and what you said |
 | `loadout team runs close <run>` | End a run whose driver has died, so remove, prune and resume take it. Refused while anything is driving it; a run from an older build is asked about first, or takes `--yes`. A run that has already finished is refused with exit code 13, and never asked about |
 | `loadout team bin` | What is in the bin: each run and team, when it was removed, how many days it has left and its size |

@@ -982,6 +982,15 @@ public static class Program
                 queue.AddCommand<TeamQueueWindowCommand>("window");
             });
 
+            // A branch whose default is the listing, like 'team runs': what a
+            // run may do without asking, and taking one of those back.
+            team.AddBranch("grants", grants =>
+            {
+                grants.SetDescription("What a run may do without asking you again, and taking that back.");
+                grants.SetDefaultCommand<TeamGrantsCommand>();
+                grants.AddCommand<TeamGrantsRevokeCommand>("revoke");
+            });
+
             team.AddCommand<TeamGateCommand>("gate");
             team.AddCommand<TeamMessageCommand>("message");
             team.AddCommand<TeamHaltCommand>("halt");
