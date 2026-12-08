@@ -496,6 +496,17 @@ export interface RunFollowUp {
   reason: string | null;
 }
 
+/** One "don't ask again" given during a run, still in force. */
+export interface RunGrant {
+  role: string;
+  /** The rule as stored and matched, such as Bash(git status:*). */
+  rule: string;
+  /** The rule in words, as the question offered it. */
+  said: string;
+  /** When it was given, or null for one written before that was kept. */
+  at: string | null;
+}
+
 export interface Run {
   id: string;
   team: string;
@@ -904,6 +915,7 @@ export const teamApi = {
   document: (run: string, name: string) => call<{ name: string; kind: string; subject: string; text: string }>('GET', runPath(run, `/documents/${encodeURIComponent(name)}`)),
   diff: (run: string, node: string) => call<NodeDiff>('GET', runPath(run, `/diff/${encodeURIComponent(node)}`)),
   outcomes: (run: string) => call<Outcome[]>('GET', runPath(run, '/outcomes')),
+  grants: (run: string) => call<{ grants: RunGrant[] }>('GET', runPath(run, '/grants')),
   attachState: () => call<{ here: boolean; set: boolean; can: boolean }>('GET', '/api/attach/passphrase'),
   /** Swaps the passphrase for a 30-minute grant, held only by the page. */
   attach: (passphrase: string) => call<{ grant: string | null; minutes: number; error: string | null }>('POST', '/api/attach', { passphrase }),

@@ -1372,45 +1372,9 @@ public static partial class NodePermissions
         }
     }
 
-    /// <summary>What the person has agreed to for one role in this run.</summary>
-    public static IReadOnlyList<string> Agreed(string directory, string role)
-    {
-        var path = Path.Combine(directory, AgreedFileName(role));
-
-        try
-        {
-            if (!File.Exists(path))
-            {
-                return [];
-            }
-
-            var rules = new List<string>();
-
-            foreach (var line in File.ReadAllLines(path))
-            {
-                try
-                {
-                    if (line.Length > 0 && JsonSerializer.Deserialize<string>(line) is { Length: > 0 } rule)
-                    {
-                        rules.Add(rule);
-                    }
-                }
-                catch (JsonException)
-                {
-                    // Half a line from a write in progress. The next call
-                    // reads it whole.
-                }
-            }
-
-            return rules;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Nothing agreed is the safe reading: the call is asked about
-            // again rather than allowed on a file nobody could read.
-            return [];
-        }
-    }
+    /// <summary>What the person has agreed to for one role in this run, less anything taken back.</summary>
+    /// <remarks>Read through <see cref="RunGrants"/>, which keeps the file's format.</remarks>
+    public static IReadOnlyList<string> Agreed(string directory, string role) => RunGrants.For(directory, role);
 
     /// <summary>Records that the person agreed to a rule for one role, for the rest of this run.</summary>
     /// <remarks>
@@ -1418,14 +1382,8 @@ public static partial class NodePermissions
     /// answered at once, in two processes, and a whole-file rewrite would let
     /// the second lose the first.
     /// </remarks>
-    public static void Agree(string directory, string role, string rule)
-    {
-        Directory.CreateDirectory(directory);
-
-        File.AppendAllText(
-            Path.Combine(directory, AgreedFileName(role)),
-            JsonSerializer.Serialize(rule) + "\n");
-    }
+    public static void Agree(string directory, string role, string rule, DateTimeOffset? at = null) =>
+        RunGrants.Agree(directory, role, rule, at ?? TimeProvider.System.GetUtcNow());
 
     /// <summary>
     /// A command with each <c>$(cat &lt;&lt;'EOF' ... EOF)</c> replaced by the

@@ -150,7 +150,7 @@ internal static partial class DashboardActions
     internal static readonly string[] Verbs =
     [
         "gate", "gates", "message", "stop", "forget", "close", "pause", "resume", "name", "pr", "say", "budget", "pickup",
-        "check", "followup-accept", "followup-dismiss", "restore", "purge", "restore-team", "purge-team",
+        "check", "followup-accept", "followup-dismiss", "grant-revoke", "restore", "purge", "restore-team", "purge-team",
         "daemon-pause", "daemon-resume", "daemon-restart",
     ];
 
@@ -197,6 +197,15 @@ internal static partial class DashboardActions
                 action.Run,
                 .. action.FollowUps ?? [],
                 .. action.Reason is { Length: > 0 } why ? (string[])[Joined("--why", why)] : [],
+            ]),
+
+            // Taking back one "don't ask again". Both joined, because a rule
+            // is the agent's spelling and a role is the team's, and neither is
+            // for the parser to read as an option.
+            "grant-revoke" => ("team grants revoke", [
+                action.Run,
+                Joined("--role", action.Role),
+                Joined("--rule", action.Rule),
             ]),
 
             // No --yes: naming a run is agreeing to it, so the command does not
@@ -419,6 +428,11 @@ internal static partial class DashboardActions
 
         // Without one the command's own parser refuses the line, and the page
         // would be told something vaguer than this.
+        if (action.Verb is "grant-revoke" && (action.Role is not { Length: > 0 } || action.Rule is not { Length: > 0 }))
+        {
+            return OperationResult.Fail("Say which grant: its role and its rule.", ExitCode.InvalidArguments);
+        }
+
         if (action.Verb is "followup-accept" or "followup-dismiss" && action.FollowUps is not { Count: > 0 })
         {
             return OperationResult.Fail("Say which follow-up.", ExitCode.InvalidArguments);
@@ -483,6 +497,9 @@ internal static partial class DashboardActions
                 ExitCode.InvalidArguments when action.Verb == "check" =>
                     "That is not one it handed over, or the run is not waiting on a check any more. "
                     + "The terminal serving this page says which.",
+                ExitCode.InvalidArguments when action.Verb == "grant-revoke" =>
+                    "That is no longer allowed without asking: it was already taken back. "
+                    + "Reload the page to see what is.",
                 ExitCode.InvalidArguments when action.Verb is "followup-accept" or "followup-dismiss" =>
                     "That follow-up has already been accepted or dismissed, or the run has no follow-up "
                     + "by that name. The terminal serving this page says which.",

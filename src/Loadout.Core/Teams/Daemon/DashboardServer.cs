@@ -70,7 +70,7 @@ public sealed class DashboardServer : IDisposable
     public const int DefaultPort = 47611;
 
     private static readonly string[] Reads =
-        ["events", "documents", "diff", "stream", "spent", "outcomes", "file", "outbox.zip"];
+        ["events", "documents", "diff", "stream", "spent", "outcomes", "grants", "file", "outbox.zip"];
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -822,7 +822,9 @@ public sealed class DashboardServer : IDisposable
         Texts(asked, "answers"),
         Flag(asked, "withoutAnswers"),
         Texts(asked, "checks"),
-        Texts(asked, "followUps"));
+        Texts(asked, "followUps"),
+        Text(asked, "role"),
+        Text(asked, "rule"));
 
     /// <summary>A list of strings out of a request body, in order, or null where it sent none.</summary>
     private static IReadOnlyList<string>? Texts(JsonElement? body, string name) =>
@@ -2759,6 +2761,20 @@ public sealed class DashboardServer : IDisposable
             // Its own address rather than part of every run's description,
             // because it reads the run's report files and the list is read
             // every few seconds.
+            // What its nodes may do without asking again, by role. Its own
+            // address for the same reason as outcomes: it reads files the
+            // list has no need of.
+            if (rest.EndsWith("/grants", StringComparison.Ordinal))
+            {
+                await WriteAsync(
+                    context,
+                    200,
+                    "application/json; charset=utf-8",
+                    JsonSerializer.Serialize(Grants(rest[..^"/grants".Length]), Json)).ConfigureAwait(false);
+
+                return;
+            }
+
             if (rest.EndsWith("/outcomes", StringComparison.Ordinal))
             {
                 await WriteAsync(
@@ -3266,6 +3282,27 @@ public sealed class DashboardServer : IDisposable
                 one.Unfound,
             })
             .ToList();
+    }
+
+    private object Grants(string runId)
+    {
+        // A name that is not a run's reads nothing, rather than a directory
+        // somewhere the request chose.
+        if (!RunJournal.Names(runId))
+        {
+            return new { grants = Array.Empty<object>() };
+        }
+
+        return new
+        {
+            grants = RunGrants.In(_journal.DirectoryOf(runId)).Select(one => new
+            {
+                role = one.Role,
+                rule = one.Rule,
+                said = one.Said,
+                at = one.At,
+            }),
+        };
     }
 
     private JsonObject Describe(RunSummary run, OfficeKit kit, IReadOnlyDictionary<string, string> pins)

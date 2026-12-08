@@ -142,6 +142,53 @@ public sealed class DashboardActionsTests
     }
 
     [Fact]
+    public void Revoking_a_grant_passes_the_role_and_rule_joined()
+    {
+        Typed(new RunAction(Run, "grant-revoke", Role: "role.implementer", Rule: "Bash(git status:*)"))
+            .Should().Be($"team grants revoke {Run} --role=role.implementer --rule=Bash(git status:*)");
+    }
+
+    [Fact]
+    public void The_page_s_role_and_rule_are_read_by_name()
+    {
+        using var body = System.Text.Json.JsonDocument.Parse("""{"role":"role.reviewer","rule":"WebFetch(https://learn.microsoft.com/*)"}""");
+
+        var action = DashboardServer.ActionFrom(Run, "grant-revoke", body.RootElement);
+
+        action.Role.Should().Be("role.reviewer");
+        action.Rule.Should().Be("WebFetch(https://learn.microsoft.com/*)");
+    }
+
+    [Theory]
+    [InlineData(null, "Edit")]
+    [InlineData("role.implementer", null)]
+    public async Task A_revoke_missing_its_role_or_rule_is_refused_before_anything_runs(string? role, string? rule)
+    {
+        var commands = new Refusing(ExitCode.Success);
+
+        var refused = await DashboardActions.RanAsync(
+            commands, TimeProvider.System, new RunAction(Run, "grant-revoke", Role: role, Rule: rule), Quiet(), CancellationToken.None);
+
+        refused.Failed.Should().BeTrue();
+        refused.Error.Should().Be("Say which grant: its role and its rule.");
+        commands.Ran.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_refused_revoke_says_it_was_already_taken_back()
+    {
+        var refused = await DashboardActions.RanAsync(
+            new Refusing(ExitCode.InvalidArguments),
+            TimeProvider.System,
+            new RunAction(Run, "grant-revoke", Role: "role.implementer", Rule: "Edit"),
+            Quiet(),
+            CancellationToken.None);
+
+        refused.Failed.Should().BeTrue();
+        refused.Error.Should().Contain("already taken back");
+    }
+
+    [Fact]
     public void Accepting_follow_ups_names_each_and_no_name()
     {
         Typed(new RunAction(Run, "followup-accept", FollowUps: ["F1", "F3"]))

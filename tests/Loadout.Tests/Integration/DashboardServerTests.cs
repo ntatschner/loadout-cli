@@ -198,6 +198,31 @@ public sealed class DashboardServerTests : IAsyncLifetime
     /// every run's description: finding what was delivered reads the run's
     /// report files, and the list is read every few seconds.
     /// </remarks>
+    /// <remarks>
+    /// Read through the server rather than called, because a run's address
+    /// is an action unless its last part is on the list of reads: the page
+    /// asked for grants, the server took "grants" for a verb, and the panel
+    /// never drew while every unit test passed.
+    /// </remarks>
+    [Fact]
+    public async Task A_run_s_grants_are_served_by_role()
+    {
+        var directory = _journal.DirectoryOf("20260916-1200-aaaa");
+        RunGrants.Agree(directory, "role.implementer", "Bash(git status:*)", new DateTimeOffset(2026, 12, 8, 12, 0, 0, TimeSpan.Zero));
+
+        var answer = await GetAsync("/api/runs/20260916-1200-aaaa/grants");
+
+        answer.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var said = JsonDocument.Parse(await answer.Content.ReadAsStringAsync());
+
+        var one = said.RootElement.GetProperty("grants").EnumerateArray().Should().ContainSingle().Subject;
+
+        one.GetProperty("role").GetString().Should().Be("role.implementer");
+        one.GetProperty("rule").GetString().Should().Be("Bash(git status:*)");
+        one.GetProperty("said").GetString().Should().Be(AskWording.Rule("Bash(git status:*)"));
+    }
+
     [Fact]
     public async Task A_run_s_criteria_are_served_with_how_the_lead_read_them()
     {

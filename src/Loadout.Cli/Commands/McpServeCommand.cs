@@ -866,7 +866,7 @@ public sealed class LoadoutTools
         {
             try
             {
-                NodePermissions.Agree(directory, policy.Role, rule);
+                NodePermissions.Agree(directory, policy.Role, rule, _time.GetUtcNow());
 
                 return new PermissionDecision(
                     true,

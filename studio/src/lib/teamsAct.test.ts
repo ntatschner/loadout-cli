@@ -29,7 +29,7 @@ vi.mock('./state.svelte', () => ({
   },
 }));
 
-const { acceptFollowUp, answerGate, checkOff, dismissFollowUp, pickUp } = await import('./teamsAct');
+const { acceptFollowUp, answerGate, checkOff, dismissFollowUp, pickUp, revokeGrant } = await import('./teamsAct');
 
 describe('answerGate', () => {
   it('sends an answer with its reason, and shows the same command', async () => {
@@ -124,5 +124,17 @@ describe('follow-ups', () => {
 
     expect(sent).toEqual([{ run: 'r1', verb: 'followup-dismiss', body: { followUps: ['F1'] } }]);
     expect(said).toEqual(['$ loadout team follow-ups dismiss r1 F1']);
+  });
+});
+
+describe('grants', () => {
+  it('sends the role and rule taken back by name, shows the revoke command, and reads the grants again', async () => {
+    sent.length = 0;
+    said.length = 0;
+    const then = vi.fn(async () => undefined);
+    await revokeGrant('r1', 'role.implementer', 'Bash(git status:*)', then);
+
+    expect(sent).toEqual([{ run: 'r1', verb: 'grant-revoke', body: { role: 'role.implementer', rule: 'Bash(git status:*)' } }]);
+    expect(said).toEqual(['$ loadout team grants revoke r1 --role role.implementer --rule "Bash(git status:*)"']);
   });
 });

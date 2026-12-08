@@ -10,6 +10,7 @@ import type { BlockedRead } from '../blocked';
 import Gate from './Gate.svelte';
 import FollowUps from './FollowUps.svelte';
 import Handover from './Handover.svelte';
+import Grants from './Grants.svelte';
 import RunCard from './RunCard.svelte';
 import Outbox from './Outbox.svelte';
 import RunDepths from './RunDepths.svelte';
@@ -380,5 +381,48 @@ describe('BlockedRuns', () => {
 
     expect(screen.queryByRole('link', { name: 'Tick them off on its page' })).toBeNull();
     expect(screen.getByText(/Suggested: Set aside/)).toBeTruthy();
+  });
+});
+
+describe('Grants', () => {
+  const grants = [
+    { role: 'role.implementer', rule: 'Bash(git status:*)', said: "'git status' commands", at: '2026-12-08T12:00:00Z' },
+    { role: 'role.implementer', rule: 'Edit', said: 'Edit', at: null },
+    { role: 'role.reviewer', rule: 'WebFetch(https://learn.microsoft.com/*)', said: 'fetches from learn.microsoft.com', at: null },
+  ];
+
+  it('starts folded, saying how many there are and across how many roles', () => {
+    const { container } = render(Grants, { run: 'r1', grants });
+
+    expect((container.querySelector('details') as HTMLDetailsElement).open).toBe(false);
+    expect(screen.getByText('3 things · 2 roles')).toBeTruthy();
+  });
+
+  it('lists each grant under its role, with its revoke command', () => {
+    render(Grants, { run: 'r1', grants, open: true });
+
+    expect(screen.getByRole('heading', { name: 'role.implementer' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'role.reviewer' })).toBeTruthy();
+    expect(screen.getByText("'git status' commands")).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /Revoke/ })).toHaveLength(3);
+    expect(screen.getByText('$ loadout team grants revoke r1 --role role.implementer --rule Edit')).toBeTruthy();
+  });
+
+  it('takes back the one pressed, by its role and rule', async () => {
+    const onrevoke = vi.fn(() => true);
+    render(Grants, { run: 'r1', grants, onrevoke, open: true });
+
+    await fireEvent.click(screen.getAllByRole('button', { name: /Revoke/ })[2]);
+
+    expect(onrevoke).toHaveBeenCalledWith('role.reviewer', 'WebFetch(https://learn.microsoft.com/*)');
+  });
+
+  it('offers nothing to press while Studio is only watching', () => {
+    const onrevoke = vi.fn(() => true);
+    render(Grants, { run: 'r1', grants, onrevoke, disabledReason: 'Studio is only watching', open: true });
+
+    for (const button of screen.getAllByRole('button', { name: /Revoke/ })) {
+      expect((button as HTMLButtonElement).disabled || button.getAttribute('aria-disabled') === 'true').toBe(true);
+    }
   });
 });
