@@ -24,6 +24,7 @@
   let busy = $state(false);
   let done = $state<string | null>(null);
   let failed = $state<string | null>(null);
+  let card = $state<HTMLDivElement>();
 
   const starts = $derived(plan.steps.some((step) => step.kind === 'start-team'));
   const reason = $derived(done ? 'Approved.' : busy ? 'Starting…' : approveReason(plan, team || null, cap));
@@ -44,7 +45,14 @@
       done = await approve(plan, team || null, cap);
       // Approve is held from here on, so focus left on it would go nowhere.
       // A refusal leaves it where it is: the button can be pressed again.
-      onapproved?.();
+      // Focus the person moved elsewhere while it started stays where they
+      // put it. Nowhere counts as still here, since Safari does not focus a
+      // button that is clicked.
+      const held = document.activeElement;
+
+      if (!held || held === document.body || held === card?.querySelector('button')) {
+        onapproved?.();
+      }
     } catch (error) {
       failed = error instanceof Error ? error.message : String(error);
     } finally {
@@ -53,7 +61,7 @@
   }
 </script>
 
-<div class="ls-askplan" role="group" aria-labelledby={`${uid}-h`}>
+<div bind:this={card} class="ls-askplan" role="group" aria-labelledby={`${uid}-h`}>
   <h4 id={`${uid}-h`}>Plan: nothing starts until you approve it</h4>
   <ol>
     {#each plan.steps as step, index (index)}
