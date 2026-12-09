@@ -319,4 +319,28 @@ describe('QueuePanel done-when for a task that has none', () => {
     expect(proposals).toEqual([]);
     expect(acted).toEqual([['task declare', ['vague', 'open', '--project', 'website', '--done-when=it reads well', '--done-when=it builds']]]);
   });
+  it('shows a batch started by hand, what it waits on, and stops it after the current run', async () => {
+    const { acted } = setup({
+      runs: [{ task: 'first', project: 'website', run: null, state: 'running', costUsd: 0, started: '2026-10-22T07:00:00Z', branch: 'queue/first-1', alongside: false }],
+      batch: { tasks: ['website/first', 'website/second'], by: 'nigel', started: '2026-10-22T07:00:00Z', left: 1, waiting: '2 run(s) are waiting for an answer.', stop: 'loadout team queue stop builders' },
+    });
+
+    const batch = screen.getByRole('group', { name: "The batch on builders' queue" });
+
+    expect(batch.textContent).toContain('1 still to start');
+    expect(batch.textContent).toContain('Waiting: 2 run(s) are waiting for an answer.');
+    expect(screen.getByText(/first is running on branch queue\/first-1/)).toBeTruthy();
+
+    const stop = within(batch).getByRole('button', { name: 'Stop after the current run' });
+
+    expect(said(stop)).toBe('$ loadout team queue stop builders');
+    await fireEvent.click(stop);
+    expect(acted).toEqual([['team queue stop', ['builders']]]);
+  });
+
+  it('offers no stop when no batch is going', () => {
+    setup();
+
+    expect(screen.queryByRole('button', { name: 'Stop after the current run' })).toBeNull();
+  });
 });

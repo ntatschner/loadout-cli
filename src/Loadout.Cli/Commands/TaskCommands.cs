@@ -76,6 +76,7 @@ public sealed class TaskListCommand : AsyncCommand<TaskListCommand.Settings>
     private readonly IConfigurationService _configuration;
     private readonly ITaskActivityReader _activity;
     private readonly Core.Workspace.IWorkspaceManager _workspace;
+    private readonly ITaskRunsNow? _runsNow;
 
     public TaskListCommand(
         ITaskService tasks,
@@ -85,8 +86,10 @@ public sealed class TaskListCommand : AsyncCommand<TaskListCommand.Settings>
         TimeProvider time,
         IConfigurationService configuration,
         ITaskActivityReader activity,
-        Core.Workspace.IWorkspaceManager workspace)
+        Core.Workspace.IWorkspaceManager workspace,
+        ITaskRunsNow? runsNow = null)
     {
+        _runsNow = runsNow;
         _tasks = tasks;
         _projects = projects;
         _git = git;
@@ -267,6 +270,14 @@ public sealed class TaskListCommand : AsyncCommand<TaskListCommand.Settings>
         var shown = page.Items;
         var every = settings.EveryList;
 
+        // What is happening on each task now, from the reading a launch
+        // checks, so a row that says a run is going is one a launch would
+        // point at that run.
+        var going = _runsNow is null ? [] : await _runsNow.ReadAsync(cancellationToken).ConfigureAwait(false);
+
+        ExistingRun? RunOn(TaskItem item) =>
+            where[item] is { } on ? TaskLaunches.On(going, on, item.Id) : null;
+
         // What left this list, kept apart from its tasks so nothing counting
         // them, or suggesting what to do next, ever counts one of these. Not
         // for every list at once, where each task is shown on the list it is on.
@@ -302,6 +313,9 @@ public sealed class TaskListCommand : AsyncCommand<TaskListCommand.Settings>
                     moved = TaskTrace.Json(item.Moved),
                     runs = counted ? ActivityOf(item).RunsOf(item.Id) : (int?)null,
                     launches = counted ? ActivityOf(item).LaunchesOf(item.Id) : (int?)null,
+                    run = RunOn(item) is { } on
+                        ? new { id = on.RunId.Length > 0 ? on.RunId : null, state = TaskLaunches.State(on), on.Team, on.Branch }
+                        : null,
                 }),
                 movedAway = away.Select(one => new
                 {
@@ -366,7 +380,8 @@ public sealed class TaskListCommand : AsyncCommand<TaskListCommand.Settings>
                 + $", {item.DeclaredUtc:yyyy-MM-dd}"
                 + (item.Moved is { } came ? $" · {Markup.Escape(TaskTrace.From(came))}" : string.Empty)
                 + (item.Detail.Length > 0 ? " · more with task show" : string.Empty)
-                + "[/]");
+                + "[/]"
+                + (RunOn(item) is { } on ? $" [yellow]· {Markup.Escape(TaskLaunches.Said(on))}[/]" : string.Empty));
         }
 
         if (page.Limit is not null)

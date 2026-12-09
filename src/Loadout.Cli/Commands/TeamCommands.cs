@@ -1459,6 +1459,10 @@ public sealed class TeamRunCommand : AsyncCommand<TeamRunCommand.Settings>
 
     private readonly IProjectCheckouts? _checkouts;
 
+    private readonly IRunJournal? _journal;
+    private readonly IQueueService? _queues;
+    private readonly IRunOwnership? _ownership;
+
     public TeamRunCommand(
         ITeamRunner runner,
         IPlatformPaths paths,
@@ -1473,9 +1477,15 @@ public sealed class TeamRunCommand : AsyncCommand<TeamRunCommand.Settings>
         ReadingProfile reading,
         Loadout.Core.Tasks.ITaskService tasks,
         IProjectCheckouts? checkouts = null,
-        Loadout.Core.Capabilities.ICapabilityOffers? offers = null)
+        Loadout.Core.Capabilities.ICapabilityOffers? offers = null,
+        IRunJournal? journal = null,
+        IQueueService? queues = null,
+        IRunOwnership? ownership = null)
     {
         _checkouts = checkouts;
+        _journal = journal;
+        _queues = queues;
+        _ownership = ownership;
         _runner = runner;
         _paths = paths;
         _processes = processes;
@@ -1948,6 +1958,23 @@ public sealed class TeamRunCommand : AsyncCommand<TeamRunCommand.Settings>
             if (Loadout.Core.Tasks.TaskRuns.Rejection(forTask, project.Entry.Slug, listed.Value!) is { } rejected)
             {
                 return output.Fail(rejected, ExitCode.InvalidArguments);
+            }
+
+            // The check every launch makes, so this command cannot start a
+            // second run on a task the Tasks screen and Studio would point at
+            // the first. Read only where the services are there to read it.
+            if (_journal is not null && _queues is not null && _ownership is not null)
+            {
+                var runs = await TaskLaunching.RunsAsync(
+                    _journal, _queues, _processes, _ownership, DateTimeOffset.UtcNow, cancellationToken).ConfigureAwait(false);
+
+                if (Loadout.Core.Tasks.TaskLaunches.Assess(
+                        forTask, project.Entry.Slug, listed.Value!,
+                        Loadout.Core.Tasks.TaskLaunches.Besides(TaskLaunching.Following(runs, settings.Follows), settings.WorkIn))
+                    is Loadout.Core.Tasks.TaskLaunch.Existing existing)
+                {
+                    return output.Fail(existing.Offer, ExitCode.AlreadyDone);
+                }
             }
 
             taskDoneWhen = Loadout.Core.Tasks.TaskRuns.Find(forTask, listed.Value!)?.DoneWhen;

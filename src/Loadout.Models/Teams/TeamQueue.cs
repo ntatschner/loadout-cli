@@ -42,6 +42,45 @@ public sealed class TeamQueue
     /// a daemon restarted mid-window carries on counting from the same start.
     /// </remarks>
     public DateTimeOffset? WindowOpened { get; set; }
+
+    /// <summary>
+    /// Tasks a person launched together and asked to start now, worked
+    /// through by the daemon one after another; null when none are.
+    /// </summary>
+    public QueueDrain? Drain { get; set; }
+}
+
+/// <summary>
+/// A batch a person started by hand: the queued tasks the daemon starts now,
+/// one run after another, without waiting for a window.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Kept on the queue rather than in the daemon's memory, so a daemon that
+/// restarts mid-batch carries on with it, and every place that shows the
+/// queue can show the batch and offer to stop it.
+/// </para>
+/// <para>
+/// Stopping it takes this away. The run going finishes, and what had not
+/// started stays queued for the queue's own window to pick up.
+/// </para>
+/// </remarks>
+public sealed class QueueDrain
+{
+    /// <summary>The tasks in the batch, as <c>project/task</c>, in the order they were picked.</summary>
+    public List<string> Tasks { get; set; } = [];
+
+    /// <summary>Who started it.</summary>
+    public string By { get; set; } = string.Empty;
+
+    /// <summary>When it was started.</summary>
+    public DateTimeOffset StartedUtc { get; set; }
+
+    /// <summary>
+    /// Why nothing more is starting for now, such as the cap on runs waiting
+    /// for an answer; empty while it is starting runs as it should.
+    /// </summary>
+    public string Waiting { get; set; } = string.Empty;
 }
 
 /// <summary>One task waiting in a queue.</summary>
@@ -148,6 +187,19 @@ public sealed class QueueRun
 
     /// <summary>When the pull request was last looked at to see whether it has been merged.</summary>
     public DateTimeOffset? MergeChecked { get; set; }
+
+    /// <summary>
+    /// Whether a person started it by hand beside the queue, rather than the
+    /// queue taking it in turn.
+    /// </summary>
+    /// <remarks>
+    /// Settled, landed and put away like any other run the queue started, but
+    /// not counted by the queue's own limits: one run at a time, the cap on
+    /// runs waiting, and a window's caps are for what the queue starts. One
+    /// task launched from the Tasks screen goes alongside a batch rather than
+    /// waiting behind it.
+    /// </remarks>
+    public bool Alongside { get; set; }
 }
 
 /// <summary>What a person allowed a queue, and its limits.</summary>

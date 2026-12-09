@@ -2,6 +2,7 @@ using FluentAssertions;
 using Loadout.Cli.Commands;
 using Loadout.Cli.Infrastructure;
 using Loadout.Core.Teams.Daemon;
+using Loadout.Models;
 using Loadout.Models.Teams;
 using Loadout.Tui;
 using Spectre.Console;
@@ -219,6 +220,29 @@ public sealed class DaemonStartsWorkTests
             Out = new AnsiConsoleOutput(TextWriter.Null),
             Interactive = InteractionSupport.No,
         });
+
+    [Fact]
+    public async Task A_task_that_already_has_a_run_is_said_to_rather_than_reported_as_ending()
+    {
+        var answered = await DashboardActions.BeganAsync(
+            new Refusing(ExitCode.AlreadyDone),
+            TimeProvider.System,
+            new StartRequest("docs-crew", "check the docs", "loadout-cli", Task: "fix-login"),
+            Output(),
+            CancellationToken.None);
+
+        answered.Failed.Should().BeTrue();
+        answered.Error.Should().Contain("already has a team run going or waiting for you");
+    }
+
+    /// <summary>A command that refuses at once with the code given.</summary>
+    private sealed class Refusing(ExitCode code) : ICommandCatalogue
+    {
+        public IReadOnlyList<CatalogueEntry> Commands => [];
+
+        public Task<int> RunAsync(string path, IReadOnlyList<string> arguments, CancellationToken ct = default) =>
+            Task.FromResult((int)code);
+    }
 
     /// <summary>A command that starts and does not finish until it is let go.</summary>
     private sealed class Held : ICommandCatalogue
