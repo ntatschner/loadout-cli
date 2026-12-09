@@ -112,30 +112,39 @@ is a Git repository of its own. Until it is saved they exist on this machine
 only. A session Loadout launched may save when it ends, but whether it does
 depends on the machine's settings, so do not count on it.
 
-Saving commits and pushes, so the person runs it, not you. First see what it
-would carry, because it takes every pending file in the project's directory,
-including files other sessions changed:
+Asking for this skill is asking for the save, so run it yourself. First see
+what it would carry, because it takes every pending file in the project's
+directory, including files other sessions changed:
 
 ```
 loadout workspace save --project <slug> --dry-run
 ```
 
-Name anything in that list this session did not write. Then hand the person
-the command to type. In Claude Code, a leading `!` runs it in the session, so
-its output lands in the conversation:
+If nothing is pending, say so and skip the save. If everything listed is this
+session's work, save:
+
+```
+loadout workspace save --project <slug>
+```
+
+If the list holds anything this session did not write, do not save. Name those
+files and ask the person whether they should go too, because the save pushes
+them under this session's name.
+
+If the save is refused or fails, report what it said and hand the person the
+command to type instead. In Claude Code, a leading `!` runs it in the session,
+so its output lands in the conversation:
 
 ```
 ! loadout workspace save --project <slug>
 ```
 
-If nothing is pending, say so and skip it.
-
 ## Close with an honest report
 
 Five parts, short: what landed; **what was not verified**, named plainly; what
 was recorded and at what scope; what was deliberately not recorded, with the
-reason; and whether the workspace was saved. The unverified section is the point of the exercise — an empty one
-should be rare, and true.
+reason; and whether the workspace was saved. The unverified section is the
+point of the exercise — an empty one should be rare, and true.
 
 ## Done when
 
@@ -143,6 +152,6 @@ should be rare, and true.
 - What was recorded was observed, not inferred, and would still hold in a month.
 - Existing topics were extended rather than duplicated.
 - Unfinished work went to a handoff, not to memory.
-- The workspace save was handed to the person, with anything in it that was not
-  this session's named.
+- The workspace was saved, or the reason it was not is in the report: nothing
+  pending, another session's files waiting on the person, or the save failing.
 - `loadout memory audit` passes, or what it reports has been fixed.
