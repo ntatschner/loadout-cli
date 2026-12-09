@@ -928,7 +928,7 @@ internal sealed class ContextCompiler : IContextCompiler
             "- `loadout memory write <topic>` - record a fact worth having next time; "
             + "it is screened for credentials and never takes a secret");
         builder.AppendLine(
-            "- `loadout handoff create <project>` - leave the next session what this one worked "
+            "- `loadout handoff <project>` - leave the next session what this one worked "
             + "out. Worth doing before you finish whenever the work is unfinished: you know now "
             + "what the next session will have to rediscover, and afterwards nobody does");
         builder.AppendLine();
