@@ -1593,7 +1593,7 @@ public sealed class AgentLauncher : IAgentLauncher
         }
 
         return "This session left no handoff. If the work is unfinished, write down what the next "
-            + $"one should know: loadout handoff create {slug}";
+            + $"one should know: loadout handoff {slug}";
     }
 
     /// <summary>
