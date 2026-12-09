@@ -71,6 +71,88 @@ public sealed class TasksWindowTests
     }
 
     [Fact]
+    public void T_asks_a_team_to_run_the_task_and_shift_T_asks_which_team_first()
+    {
+        foreach (var (key, choose) in new[] { (Key.T, false), (Key.T.WithShift, true) })
+        {
+            var (window, app) = Open(TaskFields.DefaultQuery);
+
+            using (app)
+            using (window)
+            {
+                List(window).SelectedItem = 1;
+                List(window).NewKeyDownEvent(key);
+
+                window.Team.Should().NotBeNull($"{key} asks a team");
+                window.Team!.Tasks.Should().Equal(Recorded[1]);
+                window.Team.ChooseTeam.Should().Be(choose);
+                window.Chosen.Should().BeNull("a team was asked, not a session started");
+            }
+        }
+    }
+
+    [Fact]
+    public void Tasks_marked_with_m_are_run_by_a_team_in_the_order_marked_and_say_their_place()
+    {
+        var (window, app) = Open(TaskFields.DefaultQuery);
+
+        using (app)
+        using (window)
+        {
+            List(window).SelectedItem = 1;
+            List(window).NewKeyDownEvent(Key.M);
+            List(window).SelectedItem = 0;
+            List(window).NewKeyDownEvent(Key.M);
+
+            window.Marked.Should().Equal("a-release", "b-login");
+            Rows(window)[1].Should().StartWith("[1]");
+            Rows(window)[0].Should().StartWith("[2]");
+
+            List(window).NewKeyDownEvent(Key.M);
+            window.Marked.Should().Equal(["a-release"], "m again takes the mark off");
+            List(window).NewKeyDownEvent(Key.M);
+
+            List(window).NewKeyDownEvent(Key.T);
+
+            window.Team!.Tasks.Select(task => task.Id).Should().Equal("a-release", "b-login");
+        }
+    }
+
+    [Fact]
+    public void A_row_says_when_a_run_is_going_or_waiting_on_its_task_and_only_on_this_project()
+    {
+        var app = Application.Create();
+        app.Init(DriverRegistry.Names.ANSI);
+        app.Screen = new Rectangle(0, 0, 160, 30);
+
+        using (app)
+        using (var window = new TasksWindow("website", Recorded, TaskFields.DefaultQuery, app, new FixedTime(Now), project: "website", going:
+        [
+            // First, so a lookup that forgot the project would find it before the right one.
+            new ExistingRun("20261209-0800-e5f6", "homelab", "b-login", Blocked: false),
+            new ExistingRun("20261209-1000-a1b2", "website", "b-login", Blocked: false),
+            new ExistingRun("20261209-0900-c3d4", "website", "a-release", Blocked: true),
+        ]))
+        {
+            app.Begin(window);
+
+            Rows(window)[0].Should().EndWith("(run 20261209-1000-a1b2 going)");
+            Rows(window)[1].Should().EndWith("(run 20261209-0900-c3d4 waiting for you)");
+            Rows(window).Should().NotContain(row => row.Contains("20261209-0800-e5f6"), "that run is on another project");
+        }
+    }
+
+    [Fact]
+    public void The_launcher_types_team_launch_for_the_project_with_each_task_in_order()
+    {
+        Loadout.Tui.Terminal.TerminalLauncher.TeamLaunchArguments(null, "website", [Recorded[1], Recorded[0]])
+            .Should().Equal("--project", "website", "--task", "a-release", "--task", "b-login");
+
+        Loadout.Tui.Terminal.TerminalLauncher.TeamLaunchArguments("docs-crew", "website", [Recorded[0]])
+            .Should().Equal("docs-crew", "--project", "website", "--task", "b-login");
+    }
+
+    [Fact]
     public void A_dropped_task_cannot_be_started_but_a_done_one_can()
     {
         var (window, app) = Open("state:dropped,done sort:id");
@@ -165,6 +247,9 @@ public sealed class TasksWindowTests
     }
 
     private static ListView List(TasksWindow window) => window.Tasks.List;
+
+    private static List<string> Rows(TasksWindow window) =>
+        [.. List(window).Source!.ToList().Cast<object>().Select(row => row.ToString()!)];
 
     private static TextField Filter(TasksWindow window) =>
         window.Tasks.SubViews.OfType<TextField>().Single(v => v.Id == "list-filter");

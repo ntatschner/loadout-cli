@@ -9,10 +9,12 @@
   import Markdown from './Markdown.svelte';
   import PlanView from './PlanView.svelte';
   import Signal from './Signal.svelte';
+  import TeamLaunch from './TeamLaunch.svelte';
   import { readJson, SignedOut } from '../api';
   import { listWords } from '../plans';
   import { lineFor } from '../commandLine';
   import { studio } from '../state.svelte';
+  import { teamable } from '../teamLaunch';
   import { fromShow, ideaHref, showWords, whereSaid, type Task, type TaskShowRead, type TaskShown } from '../tasks';
 
   interface Props {
@@ -28,6 +30,9 @@
   let planShown = $state(false);
 
   const words = $derived(showWords(task.id, task.project));
+  // A team works in a project's repository, so only a task on a project's
+  // list, and one still to be done, can have one run on it.
+  const runnable = $derived(typeof task.project === 'string' && task.project.length > 0 && teamable({ state: full?.state || task.state, kind: task.kind }));
   const when = (at: string) => new Date(at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
   onMount(() => {
@@ -51,6 +56,12 @@
     <span class="ls-tag">{task.id}</span>
     {#if task.project !== undefined}<span class="ls-tag">{whereSaid(task.project)}</span>{/if}
   </p>
+
+  {#if runnable}
+    <section class="team" aria-label="Run a team on this task">
+      <TeamLaunch tasks={[{ project: task.project as string, id: task.id }]} disabledReason={studio.watchOnly ? 'Studio is only watching.' : undefined} />
+    </section>
+  {/if}
 
   {#if problem}
     <p class="offline" role="alert">{problem}</p>

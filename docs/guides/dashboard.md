@@ -253,7 +253,9 @@ become turns up here once you accept it.
 - **Run a team** starts a team on the task with nothing to choose. The goal is
   the task's title, with its note beneath, and the team's own autonomy, budget
   and done-when criteria apply. The task moves to doing, and to done or blocked
-  when the run ends; the run doesn't add a task of its own beside it.
+  when the run ends; the run doesn't add a task of its own beside it. If the
+  task already has a run going or waiting for you, nothing is started, and the
+  page says to find that run in the runs pane.
 
 The team is `iterating-project` unless you've named another:
 

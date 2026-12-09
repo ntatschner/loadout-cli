@@ -19,6 +19,29 @@ export interface Task {
   hasDetail?: boolean;
   /** 'missing' for open or blocked work without a done-when, 'proposalWaiting' when one is proposed for you to confirm. */
   mark?: string | null;
+  /** The team run on it now, if one is going, starting or waiting for you, as 'task list' reads it. */
+  run?: TaskRun | null;
+}
+
+/** A team run on a task now. The id is missing while a run is still starting. */
+export interface TaskRun {
+  id?: string | null;
+  state: 'going' | 'starting' | 'waiting';
+  team?: string | null;
+  branch?: string | null;
+}
+
+/** What a task's card says about the run on it. */
+export function runSaid(run: TaskRun): string {
+  if (run.state === 'waiting') {
+    return 'A team run ended short and is waiting for you';
+  }
+
+  if (run.state === 'starting') {
+    return `A team run is starting${run.branch ? ` on ${run.branch}` : ''}`;
+  }
+
+  return `A team run is going${run.team ? ` (${run.team})` : ''}`;
 }
 
 /** One change of state, as 'task show' gives it. */

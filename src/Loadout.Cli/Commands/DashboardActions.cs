@@ -750,6 +750,11 @@ internal static partial class DashboardActions
                 ExitCode.InvalidArguments =>
                     "That run was refused because one of the values given is not one it can use. "
                     + "The terminal serving this page says which.",
+                // 'team run --task' refuses a second run on a task that has
+                // one going or waiting for an answer, and says which run.
+                ExitCode.AlreadyDone =>
+                    "That task already has a team run going or waiting for you, so another was not started. "
+                    + "Find it in the runs pane; the terminal serving this page names it.",
                 _ => $"That run ended immediately, with exit code {exit}. The terminal serving this "
                      + "page has the reason.",
             },

@@ -1566,6 +1566,13 @@ a.ls-ptile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px;
 .ls-tdetail .from code { font-family: var(--font-mono); font-size: 12px; }
 .ls-tboard .task.blocked .note { color: var(--bad-text); }
 .ls-tboard .task .moves { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 2px; }
+.ls-tboard .task .run { margin: 0; font-size: 12.5px; }
+.ls-tboard .task .run.waiting { color: var(--needs-text); }
+.ls-tboard .task .pick { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-soft); cursor: pointer; }
+.ls-tboard .picked { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 12px; background: var(--surface); box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px var(--rule); }
+.ls-tboard .picked p { margin: 0; font-size: 13px; color: var(--ink-soft); flex: 1 1 100%; overflow-wrap: anywhere; }
+.ls-tboard .picked .linkish { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-size: 12.5px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.ls-tboard .picked .linkish:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .ls-tboard .task .moves .ls-action { gap: 0; }
 .ls-tboard .task .moves .ls-cmd { display: none; }
 .ls-tboard .task .moves .ls-action:focus-within .ls-cmd, .ls-tboard .task .moves .ls-action:hover .ls-cmd { display: block; }

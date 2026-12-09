@@ -122,8 +122,12 @@ public sealed class TerminalLauncher : ILauncherTui
         Loadout.Core.Ideas.IIdeaService ideas,
         Loadout.Core.Tasks.ITaskActivityReader activity,
         Loadout.Core.About.IAboutService about,
-        Loadout.Core.Capabilities.ICapabilityOffers? offers = null)
+        Loadout.Core.Capabilities.ICapabilityOffers? offers = null,
+        ITeamNames? teamNames = null,
+        Loadout.Core.Tasks.ITaskRunsNow? runsNow = null)
     {
+        _runsNow = runsNow;
+        _teamNames = teamNames;
         _about = about;
         _activity = activity;
         _dumps = dumps;
@@ -686,6 +690,9 @@ public sealed class TerminalLauncher : ILauncherTui
     /// does not save it: this screen reads what the record and the settings
     /// say, and changing either is a command's to do.
     /// </remarks>
+    private readonly ITeamNames? _teamNames;
+    private readonly Loadout.Core.Tasks.ITaskRunsNow? _runsNow;
+
     private async Task<int?> ShowTasksAsync(ProjectResolution project, CancellationToken ct)
     {
         var listed = await _tasks.ListAsync(project.Entry.Slug, ct).ConfigureAwait(false);
@@ -705,18 +712,29 @@ public sealed class TerminalLauncher : ILauncherTui
         // Counted whatever the query, because the screen can be sorted on
         // runs after it opens and has nowhere to read them from then.
         var activity = await _activity.ReadAsync(project.Entry.Slug, ct).ConfigureAwait(false);
+        var going = _runsNow is null ? [] : await _runsNow.ReadAsync(ct).ConfigureAwait(false);
 
         TaskStart? chosen;
+        TaskTeam? team;
 
         using (IApplication application = Application.Create())
         {
             application.InitLegibly(_reading.Profile);
 
-            using var window = new TasksWindow(project.Entry.Name, listed.Value!, query, application, activity: activity, project: project.Entry.Slug);
+            using var window = new TasksWindow(project.Entry.Name, listed.Value!, query, application, activity: activity, project: project.Entry.Slug, going: going);
 
             await application.RunAsync(window, ct).ConfigureAwait(false);
 
             chosen = window.Chosen;
+            team = window.Team;
+        }
+
+        if (team is not null)
+        {
+            await LaunchTeamAsync(project, team, ct).ConfigureAwait(false);
+            Pause();
+
+            return null;
         }
 
         if (chosen is null)
@@ -732,6 +750,62 @@ public sealed class TerminalLauncher : ILauncherTui
         // Dismissed means dismissed, as it does from the list.
         return options is null ? null : await LaunchAsync(project, null, options, ct).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Asks a team to run tasks chosen on the Tasks screen, as
+    /// <c>team launch</c>, after asking which team when that was wanted.
+    /// </summary>
+    /// <remarks>
+    /// Everything the launch decides - whether a task already has a run, what
+    /// a batch leaves out, starting the daemon - is the command's, and what it
+    /// says is left on the screen to read.
+    /// </remarks>
+    private async Task LaunchTeamAsync(ProjectResolution project, TaskTeam asked, CancellationToken ct)
+    {
+        string? name = null;
+
+        if (asked.ChooseTeam)
+        {
+            var names = _teamNames is null ? [] : await _teamNames.ListAsync(project.Entry.Slug, ct).ConfigureAwait(false);
+
+            if (names.Count == 0)
+            {
+                _console.MarkupLine("[yellow]There are no teams to choose from here.[/] See them with: loadout team list");
+
+                return;
+            }
+
+            using IApplication application = Application.Create();
+            application.InitLegibly(_reading.Profile);
+
+            using var choose = new ChoiceDialog(
+                asked.Tasks.Count == 1 ? $"Which team should run '{asked.Tasks[0].Id}'?" : $"Which team should run these {asked.Tasks.Count} tasks?",
+                [.. names, "Cancel"],
+                application);
+
+            await application.RunAsync(choose, ct).ConfigureAwait(false);
+
+            if (choose.ChosenIndex is not { } index || index >= names.Count)
+            {
+                _console.MarkupLine("Nothing started.");
+
+                return;
+            }
+
+            name = names[index];
+        }
+
+        await _catalogue.RunAsync(LauncherCommands.TeamLaunch, TeamLaunchArguments(name, project.Entry.Slug, asked.Tasks), ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>The words <c>team launch</c> is given for tasks chosen on the Tasks screen.</summary>
+    internal static IReadOnlyList<string> TeamLaunchArguments(string? team, string project, IReadOnlyList<TaskItem> tasks) =>
+    [
+        .. team is { Length: > 0 } ? (string[])[team] : [],
+        "--project", project,
+        .. tasks.SelectMany(task => (string[])["--task", task.Id]),
+    ];
 
     private async Task<IReadOnlyList<(Loadout.Core.Ideas.DumpPlace Place, Loadout.Models.Ideas.IdeaDump Dump)>> DumpsAsync(
         CancellationToken ct)

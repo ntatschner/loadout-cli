@@ -2583,6 +2583,56 @@ was spent - goes into the daemon's log and to wherever notices go
 questions are asked there. It is not held to the window's caps, since you are
 there to see what it costs; one run at a time and the held cap still apply.
 
+### Starting a team on a task now
+
+`team launch` starts a team on a task straight away, in the background, and
+gives your terminal back:
+
+```sh
+loadout team launch --task website/fix-login
+loadout team launch docs-crew --task fix-login --project website
+loadout team launch --task website/fix-login --task website/login-docs --task api/cache
+```
+
+**One task starts at once, beside the queue.** It works in a worktree and
+branch of its own, as a queued run does, so your checkout is untouched, and the
+follow line names the branch. It does not wait for a batch that is already
+going, and it is not counted against the queue's held cap or its window's
+limits, because you asked for it yourself. When it ends, its worktree is put
+away and the branch is kept. The team is this machine's `team-for-tasks`
+setting, `iterating-project` unless you have set one, or the team you name.
+
+**Several tasks go onto the team's queue**, in the order you gave them and in
+front of what was already waiting, and a batch starts working through them at
+once, one after another, without waiting for a window. A task that already has
+a run, or has nothing to run, is left out, with a line saying which and why.
+The batch says what it is waiting on when it can't start the next one, such as
+two runs already waiting for an answer. `team queue stop <team>` stops it after
+the run that is going: that run finishes, and the tasks not yet started stay
+queued for the window or for `run-next`. `team queue list` shows the batch,
+and the stop, whenever one is going.
+
+**A task with no done-when still starts**, with a warning, because you are
+choosing to run it. Nothing holds the run to a finish line, so the lead decides
+when it is done. Only the queue insists on one, so a batch leaves such a task out.
+
+**A task that already has a run is pointed at it.** If a run is going on the
+task, or ended short and is waiting for you, `team launch` says which run and
+how to follow it or deal with it, and starts nothing. `team run --task` does the
+same, so two runs never work on one task by accident. Carrying a stopped run on
+with `--follows` is still allowed.
+
+**The daemon is started if it isn't running**, because it is what starts and
+finishes the runs. `--dry-run` says what would start and what would be left out,
+and changes nothing.
+
+In the terminal launcher's Tasks screen, `t` runs the team on the task under
+the cursor, and `T` asks which team first. Press `m` on several tasks to mark
+them, numbered in the order marked, and `t` runs them all as a batch in that
+order. Each row says when a run is going on its task, starting, or waiting
+for you, and so does `task list`. In Studio, a task's detail has **Run a team**, with **Choose team…** for
+another team, and the task board lets you pick several to run in order.
+
 ### Where the work goes
 
 **Each queued run works in a worktree of its own**, on a branch named after the

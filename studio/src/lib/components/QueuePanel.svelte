@@ -19,6 +19,20 @@
     started: string;
     ended?: string | null;
     by?: string;
+    branch?: string | null;
+    /** Started by hand beside the queue, so none of its limits count it. */
+    alongside?: boolean;
+  }
+
+  /** A batch started by hand with 'team launch', which the daemon starts now, one after another. */
+  export interface QueueBatchRow {
+    tasks: string[];
+    by: string;
+    started: string;
+    left: number;
+    /** Why nothing more is starting for now, such as the cap on runs waiting for an answer. */
+    waiting?: string | null;
+    stop: string;
   }
 
   export interface QueueSettingsRow {
@@ -47,6 +61,8 @@
     window?: QueueWindowRow | null;
     /** When the window being worked in opened, while one is. */
     windowOpened?: string | null;
+    /** A batch started by hand, while one is going. */
+    batch?: QueueBatchRow | null;
   }
 
   export interface QueuePlan {
@@ -367,8 +383,19 @@
 
   {#if going || held}
     <p class="ls-note needs">
-      {going ? `${going.task} is running.` : ''}{held ? ` ${held} held, waiting for an answer.` : ''}
+      {going ? `${going.task} is running${going.alongside ? ', started by hand beside the queue' : ''}${going.branch ? ` on branch ${going.branch}` : ''}.` : ''}{held ? ` ${held} held, waiting for an answer.` : ''}
     </p>
+  {/if}
+
+  {#if queue.batch}
+    {@const batch = queue.batch}
+    <div class="grant on" role="group" aria-label={`The batch on ${whose(team)} queue`}>
+      <p>
+        A batch started by {batch.by} at {at(batch.started)} is starting its tasks now, one after another: <strong>{batch.left} still to start</strong>.
+        {#if batch.waiting}<br /><em class="why">Waiting: {batch.waiting}</em>{/if}
+      </p>
+      <HaloButton label="Stop after the current run" size="small" kind="danger" cmd={`$ ${batch.stop}`} {disabledReason} onpress={() => void act('team queue stop', [team], `The batch on ${whose(team)} queue stops after the run going; the rest stay queued`)} />
+    </div>
   {/if}
 
   {#if !items.length}

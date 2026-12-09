@@ -573,7 +573,11 @@ no done-when yet, and can make it wait for another. Choose one with none and the
 form asks for them, one a line: write them, or press **Propose them** to have an
 agent suggest some to edit, then **Save them**. Nothing is saved until you do.
 **Run the next one** starts it as `loadout team queue run-next`
-would, and the Jobs strip follows it from there. **What would run**
+would, and the Jobs strip follows it from there. While a batch picked on the
+task board is going, the queue says who started it, how many are still to
+start and what it is waiting on, with **Stop after the current run**: that run
+finishes and the rest stay queued. A run started by hand from a task says so,
+with its branch. **What would run**
 shows the order the queue would take and what it would leave out.
 
 If a queue may push a branch and open a draft pull request when a run meets its
@@ -721,7 +725,19 @@ launches a session on the task, the same as `loadout launch <project> --task-id
 has started, and one already doing or done stays where it is. A launch that
 fails moves nothing. **Start with options…** opens the launch sheet with the
 task already chosen, for a different agent, mode or working tree. Every task
-but a dropped one can be started. A task moved
+but a dropped one can be started.
+
+**Run a team**, in a task's details, starts this machine's team for tasks on
+it in the background, in a worktree and branch of its own, as `loadout team
+launch` does, and **Choose team…** offers the other teams first. A toast says
+which branch it is on, with **Open the run**. If the task already has a run
+going or waiting for you, it says so and links to that run instead of starting
+another. A task with no done-when starts with a warning. To run several, tick
+**Pick for a team** on each card: the board numbers them in the order you
+picked and shows them above the columns, and **Run as a team** queues them in
+that order and starts the first. Any it leaves out are listed with why. A
+card with a team run on it says so: going, starting, or ended short and
+waiting for you, with **Open the run**. A task moved
 here says where it came from, and one moved away is listed under **Moved
 away** with a link to where it is now, apart from the columns and counted in
 none of them.
