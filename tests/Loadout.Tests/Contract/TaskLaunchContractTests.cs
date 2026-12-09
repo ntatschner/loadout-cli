@@ -95,7 +95,13 @@ public sealed class TaskLaunchContractTests
             "team", "run", Team, "Write the notes", "--project", project, "--task", "notes",
             "--work-in", worktree, "--non-interactive", "--dry-run");
 
-        itself.ExitCode.Should().Be(0, "the run in that worktree is the one the queue started: " + itself.StandardError);
+        // Past the check either way. A dry run still asks the agent launcher,
+        // after every check of the command's own, so where no agent is
+        // installed, as on CI, it ends there instead (5) - which only a run
+        // the check let through can reach.
+        itself.ExitCode.Should().BeOneOf(
+            [0, 5], "the run in that worktree is the one the queue started: " + itself.StandardError);
+        Words(itself.StandardError).Should().NotContain("already has a run");
 
         var another = await loadout.RunAsync(
             "team", "run", Team, "Write the notes", "--project", project, "--task", "notes", "--non-interactive", "--dry-run");
