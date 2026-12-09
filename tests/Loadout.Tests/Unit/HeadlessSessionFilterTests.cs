@@ -97,6 +97,52 @@ public sealed class HeadlessSessionFilterTests
         listed.Value!.Select(s => s.SessionId).Should().Equal("node-1", "mine");
     }
 
+    [Fact]
+    public async Task A_conversation_read_twice_is_listed_once_as_its_newest_copy()
+    {
+        // Codex once returned each subagent rollout as another copy of its
+        // parent. Studio keys its History rows by agent and id, so one repeat
+        // stopped the whole list drawing. Whatever reader repeats next, the
+        // list has each conversation once, as it was last seen.
+        var service = Service(
+            new HeadlessLedger(),
+            Session("other", 20),
+            Session("same", 30) with { Title = "older" },
+            Session("same", 5) with { Title = "newer" });
+
+        var listed = await service.ListAsync(new SessionQuery());
+
+        listed.Value!.Select(s => (s.SessionId, s.Title)).Should().Equal(("same", "newer"), ("other", "other"));
+    }
+
+    [Fact]
+    public async Task A_repeat_does_not_use_up_a_place_in_the_limit()
+    {
+        var service = Service(
+            new HeadlessLedger(),
+            Session("same", 1),
+            Session("same", 2),
+            Session("other", 3));
+
+        var listed = await service.ListAsync(new SessionQuery(Limit: 2));
+
+        listed.Value!.Select(s => s.SessionId).Should().Equal("same", "other");
+    }
+
+    [Fact]
+    public async Task One_identifier_under_two_agents_is_two_conversations()
+    {
+        var service = new SessionHistoryService(
+            [new ListedHistory([Session("same", 1)]), new ListedHistory([Session("same", 2, "codex")], "codex")],
+            new NoDeclaredHistories(),
+            new FakeProjects("starstats", Directory),
+            new HeadlessLedger());
+
+        var listed = await service.ListAsync(new SessionQuery());
+
+        listed.Value!.Select(s => s.Agent).Should().Equal("claude", "codex");
+    }
+
     private sealed class ListedHistory(IReadOnlyList<AgentSession> sessions, string agent = "claude") : ISessionHistory
     {
         public string Agent => agent;
