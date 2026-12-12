@@ -3339,19 +3339,9 @@ public sealed class DashboardServer : IDisposable
             return new Liveness.Finished();
         }
 
-        if (Ownership is null)
-        {
-            return new Liveness.Live();
-        }
-
-        try
-        {
-            return RunLiveness.Of(run, Ownership.Read(run.Directory), RunCloser.Written(run.Directory), DateTimeOffset.UtcNow);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return new Liveness.Live();
-        }
+        return Ownership is null
+            ? new Liveness.Live()
+            : RunLiveness.Read(run, Ownership, DateTimeOffset.UtcNow);
     }
 
     private static string Spelt(Liveness liveness) => liveness switch

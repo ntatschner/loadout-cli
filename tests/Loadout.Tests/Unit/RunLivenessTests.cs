@@ -75,6 +75,39 @@ public sealed class RunLivenessTests
             .Should().BeOfType<Liveness.Live>();
     }
 
+    [Fact]
+    public void Read_of_a_finished_run_is_finished_without_asking_its_owner()
+    {
+        // Asking would throw; a finished run must never be asked.
+        RunLiveness.Read(Run(finished: true), new Owner(() => throw new InvalidOperationException("asked")), Noon)
+            .Should().BeOfType<Liveness.Finished>();
+    }
+
+    [Fact]
+    public void Read_reads_live_when_asking_the_owner_throws_an_io_error()
+    {
+        RunLiveness.Read(Run(), new Owner(() => throw new IOException("locked")), Noon)
+            .Should().BeOfType<Liveness.Live>();
+    }
+
+    [Fact]
+    public void Read_passes_what_the_owner_said_through_the_rule()
+    {
+        RunLiveness.Read(Run(), new Owner(() => new OwnerReading.Free(Gone)), Noon)
+            .Should().Be(new Liveness.NotResponding(Gone));
+    }
+
+    /// <summary>An owner whose reading is whatever the test says.</summary>
+    private sealed class Owner(Func<OwnerReading> read) : IRunOwnership
+    {
+        public Loadout.Models.Results.OperationResult<IDisposable> Take(string runDirectory) =>
+            throw new NotSupportedException();
+
+        public OwnerReading Read(string runDirectory) => read();
+
+        public void Touch(IDisposable held) => throw new NotSupportedException();
+    }
+
     private static RunSummary Run(bool finished = false, DateTimeOffset? started = null) =>
         new(
             "r1",

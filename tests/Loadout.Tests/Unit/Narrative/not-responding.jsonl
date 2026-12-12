@@ -1,0 +1,5 @@
+{"at":"2026-10-07T09:00:00+00:00","run":"<run>","node":null,"kind":"run.started","data":{"team":"docs-crew","goal":"Rewrite the install page.","autonomy":"supervised","rounds":5,"project":"storefront","budget":10,"uncapped":false}}
+{"at":"2026-10-07T09:00:05+00:00","run":"<run>","node":"lead","kind":"node.launched","data":{"launch":"L-1","role":"role.project-lead","resumed":false}}
+{"at":"2026-10-07T09:00:06+00:00","run":"<run>","node":null,"kind":"round.started","data":{"round":1,"of":5}}
+{"at":"2026-10-07T09:02:00+00:00","run":"<run>","node":"lead","kind":"node.doing","data":{"doing":"reading the brief"}}
+{"at":"2026-10-07T09:05:00+00:00","run":"<run>","node":"lead","kind":"node.said","data":{"step":2,"of":4,"doing":"planning","line":"planning the page"}}

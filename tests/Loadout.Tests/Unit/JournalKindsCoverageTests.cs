@@ -1,0 +1,78 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using FluentAssertions;
+using Loadout.Core.Teams;
+using Xunit;
+
+namespace Loadout.Tests.Unit;
+
+/// <summary>
+/// Every kind a run's journal is written with is known, and every known kind
+/// can be told in a sentence.
+/// </summary>
+/// <remarks>
+/// Two facts because either alone passes with a gap. Templates checked only
+/// against <see cref="JournalKinds.All"/> say nothing of a kind a new writer
+/// adds and nobody lists; a list checked only against the writers says
+/// nothing of a kind the story cannot tell.
+/// </remarks>
+public sealed partial class JournalKindsCoverageTests
+{
+    private static readonly DateTimeOffset At = new(2026, 10, 7, 9, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void Every_kind_has_a_template()
+    {
+        var empty = JsonDocument.Parse("{}").RootElement;
+
+        var undescribed = JournalKinds.All
+            .Where(kind => RunNarrative.Undescribed(RunNarrative.Template(new RunEvent(At, "lead", kind, empty))))
+            .ToList();
+
+        undescribed.Should().BeEmpty("every kind a run writes needs a sentence in its story");
+    }
+
+    [Fact]
+    public void A_kind_this_build_does_not_know_is_said_to_be_undescribed()
+    {
+        var empty = JsonDocument.Parse("{}").RootElement;
+
+        RunNarrative.Template(new RunEvent(At, null, "run.bogus", empty))
+            .Should().Be("the run did something this build cannot describe (run.bogus)");
+    }
+
+    [Fact]
+    public void Every_written_kind_is_listed()
+    {
+        var written = WrittenKinds(SourceRoot());
+
+        // A scan that finds nothing passes everything, so it must find the writers.
+        written.Should().HaveCountGreaterThan(40);
+
+        var unlisted = written
+            .Where(kind => !JournalKinds.IsKnown(kind.Kind))
+            .Select(kind => $"{kind.Kind} ({kind.File})")
+            .ToList();
+
+        unlisted.Should().BeEmpty("a kind a writer uses and JournalKinds.All never hears of has no template");
+    }
+
+    /// <summary>Every string literal passed first to a WriteAsync anywhere under src.</summary>
+    /// <remarks>
+    /// A UTF-8 literal (<c>"…"u8</c>) is a stream write, not a kind, and is
+    /// left out by the pattern rather than by naming the file it is in.
+    /// </remarks>
+    internal static IReadOnlyList<(string Kind, string File)> WrittenKinds(string root) =>
+        [.. Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
+            .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                && !file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .SelectMany(file => Written().Matches(File.ReadAllText(file))
+                .Select(match => (match.Groups["kind"].Value, Path.GetFileName(file))))];
+
+    [GeneratedRegex("""WriteAsync\(\s*"(?<kind>[^"\\]*)"(?!u8)""")]
+    private static partial Regex Written();
+
+    private static string SourceRoot([CallerFilePath] string here = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", "..", "..", "src"));
+}

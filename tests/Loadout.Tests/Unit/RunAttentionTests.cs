@@ -69,6 +69,31 @@ public sealed class RunAttentionTests
             LastSeen: lastSeen ?? Noon,
             Started: started ?? Noon.AddMinutes(-4));
 
+    [Fact]
+    public void A_spent_budget_is_about_spent()
+    {
+        var run = Run(cost: 3m, budget: 3m, nodes: [Node(state: "done")]);
+
+        var spending = RunAttention.For(run, Noon).Single(one => one.Kind == AttentionKind.Spending);
+
+        spending.About.Should().Be(RunAttention.Spent).And.Be("spent");
+    }
+
+    [Fact]
+    public void A_projected_overrun_is_about_projected_and_keyed_apart_from_a_spent_budget()
+    {
+        // Ten minutes for two rounds of five, so fifteen more at most; two
+        // dollars so far reaches about five against a budget of three.
+        var projected = Run(cost: 2m, budget: 3m, nodes: [Node(state: "done")]);
+        var spent = Run(cost: 3m, budget: 3m, nodes: [Node(state: "done")]);
+
+        var guess = RunAttention.For(projected, Noon).Single(one => one.Kind == AttentionKind.Spending);
+        var fact = RunAttention.For(spent, Noon).Single(one => one.Kind == AttentionKind.Spending);
+
+        guess.About.Should().Be(RunAttention.Projected).And.Be("projected");
+        RunAttention.Key(projected, guess).Should().NotBe(RunAttention.Key(spent, fact));
+    }
+
     private static PendingAsk Gate() =>
         new("g1", "implementer/1", "role.implementer", "Bash", "dotnet test", Noon);
 
