@@ -58,6 +58,21 @@ public sealed class TeamDaemonCommand : AsyncCommand<TeamDaemonCommand.Settings>
     /// </remarks>
     internal static readonly TimeSpan Glance = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// How long a stop that is not "now" waits for the jobs Studio started,
+    /// before it goes ahead and leaves them interrupted.
+    /// </summary>
+    /// <remarks>
+    /// Ten minutes, because a job is a command somebody is watching, most end
+    /// in seconds, and one that has not ended in ten minutes is not going to
+    /// end because the daemon waited longer. Runs are waited for without a
+    /// limit, as they always were. Settable for the tests.
+    /// </remarks>
+    internal TimeSpan JobsWaitFor { get; set; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>The jobs Studio started, once the dashboard is serving; counted by a stop.</summary>
+    internal CommandJobs? Jobs { get; set; }
+
     /// <summary>How long a successor waits for the daemon it replaces to go.</summary>
     private static readonly TimeSpan Handover = TimeSpan.FromSeconds(30);
 
@@ -554,14 +569,18 @@ public sealed class TeamDaemonCommand : AsyncCommand<TeamDaemonCommand.Settings>
             // And every other command, run from Studio's forms through the
             // same command tree inside this process, so the page does what
             // typing it would.
-            server.Jobs = new CommandJobs(
+            // Written down under the state directory, so a restart keeps
+            // them, and owned here, once per daemon.
+            server.Jobs = Jobs = new CommandJobs(
                 new DashboardCommands(_host, _home),
                 _time,
                 path => output.WriteLine(
-                    $"[dim]{_time.GetUtcNow().ToLocalTime():HH:mm}[/] from Studio: loadout {Markup.Escape(path)}"))
+                    $"[dim]{_time.GetUtcNow().ToLocalTime():HH:mm}[/] from Studio: loadout {Markup.Escape(path)}"),
+                new JobJournal(Path.Combine(_paths.Paths.State, "jobs"), _time))
             {
-                // A team run typed into the Commands page is a run too.
-                Holding = path => string.Equals(path, "team run", StringComparison.Ordinal) ? Holding() : null,
+                // Nothing new starts while the daemon waits to stop: every
+                // job is one more thing the restart would wait for.
+                Holding = _ => Holding(),
             };
 
             // And commands typed in a terminal, handed over by a launcher of
@@ -1323,6 +1342,7 @@ public sealed class TeamDaemonCommand : AsyncCommand<TeamDaemonCommand.Settings>
         ArgumentNullException.ThrowIfNull(stopping);
 
         var said = false;
+        DateTimeOffset? until = null;
 
         try
         {
@@ -1336,10 +1356,18 @@ public sealed class TeamDaemonCommand : AsyncCommand<TeamDaemonCommand.Settings>
                             ? $"Restarting for the update ({Markup.Escape(update.Described)})"
                             : "Restarting";
 
-                    if (asked.Now || _inFlight.Running == 0)
+                    // Jobs are waited for, but not for ever: past the deadline
+                    // the stop goes ahead and the journal reads them back as
+                    // interrupted.
+                    var jobs = Jobs?.RunningCount ?? 0;
+                    until ??= _time.GetUtcNow() + JobsWaitFor;
+                    var holdingForJobs = jobs > 0 && _time.GetUtcNow() < until;
+
+                    if (asked.Now || (_inFlight.Running == 0 && !holdingForJobs))
                     {
                         output.WriteLine($"[dim]{_time.GetUtcNow().ToLocalTime():HH:mm}[/] {what}"
-                            + (_inFlight.Running > 0 ? $", ending {_inFlight.Running} run(s) it started." : "."));
+                            + (_inFlight.Running > 0 ? $", ending {_inFlight.Running} run(s) it started" : string.Empty)
+                            + (jobs > 0 ? $", leaving {jobs} job(s) from Studio interrupted." : "."));
 
                         await stopping.CancelAsync().ConfigureAwait(false);
 
@@ -1349,7 +1377,9 @@ public sealed class TeamDaemonCommand : AsyncCommand<TeamDaemonCommand.Settings>
                     if (!said)
                     {
                         output.WriteLine($"[dim]{_time.GetUtcNow().ToLocalTime():HH:mm}[/] {what} when the "
-                            + $"{_inFlight.Running} run(s) it started have finished. Nothing new starts meanwhile.");
+                            + $"{_inFlight.Running} run(s) it started have finished"
+                            + (jobs > 0 ? $", and the {jobs} job(s) running from Studio, for up to {JobsWaitFor.TotalMinutes:0} minutes" : string.Empty)
+                            + ". Nothing new starts meanwhile.");
                         said = true;
                     }
                 }
@@ -1558,7 +1588,10 @@ public sealed class TeamDaemonCommand : AsyncCommand<TeamDaemonCommand.Settings>
             return null;
         }
 
-        var waiting = _inFlight.Running == 1 ? "the run it started has" : $"the {_inFlight.Running} runs it started have";
+        var jobs = Jobs?.RunningCount ?? 0;
+        var waiting = (_inFlight.Running == 1 ? "the run it started" : $"the {_inFlight.Running} runs it started")
+            + (jobs == 0 ? string.Empty : jobs == 1 ? " and the job running from Studio" : $" and the {jobs} jobs running from Studio")
+            + (_inFlight.Running == 1 && jobs == 0 ? " has" : " have");
 
         return asked.Restart && Loadout.Core.Updates.UpdatePlan.Read(_paths) is { } update
             ? $"An update is pending: the daemon restarts for it ({update.Described}) once {waiting} finished, "
