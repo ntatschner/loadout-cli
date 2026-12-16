@@ -43,6 +43,15 @@ public sealed partial class JournalKindsCoverageTests
     }
 
     [Fact]
+    public void A_run_s_delivery_and_its_allowed_commands_are_told_in_words()
+    {
+        RunNarrative.Template(new RunEvent(At, null, JournalKinds.RunAllowed, JsonDocument.Parse("""{"rules":["Bash(git apply:*)","Bash(mkdir:*)"]}""").RootElement))
+            .Should().Be("May run without asking: Bash(git apply:*), Bash(mkdir:*)");
+        RunNarrative.Template(new RunEvent(At, null, JournalKinds.DeliveryOpened, JsonDocument.Parse("""{"pullRequest":"https://github.com/example/repo/pull/7"}""").RootElement))
+            .Should().Be("Opened a draft pull request: https://github.com/example/repo/pull/7");
+    }
+
+    [Fact]
     public void Every_written_kind_is_listed()
     {
         var written = WrittenKinds(SourceRoot());

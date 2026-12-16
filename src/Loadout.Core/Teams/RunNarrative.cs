@@ -277,7 +277,8 @@ public static class RunNarrative
             or JournalKinds.ReportUnreadable or JournalKinds.RequestRefused or JournalKinds.BriefRevised
             or JournalKinds.GateReminded or JournalKinds.GateRefused or JournalKinds.GateOpened or JournalKinds.GateDecided
             or JournalKinds.MergeDone or JournalKinds.MergeConflicted or JournalKinds.MergeFailed
-            or JournalKinds.WorktreeTidied or RunFollowUps.Proposed or RunFollowUps.Accepted or RunFollowUps.Dismissed
+            or JournalKinds.WorktreeTidied or JournalKinds.DeliveryReady or JournalKinds.DeliveryOpened
+            or JournalKinds.DeliveryFailed or JournalKinds.RunAllowed or RunFollowUps.Proposed or RunFollowUps.Accepted or RunFollowUps.Dismissed
             => RunJournal.Wording(entry),
         _ => null,
     };

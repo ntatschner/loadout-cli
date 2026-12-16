@@ -1687,6 +1687,8 @@ public sealed class RunJournal : IRunJournal
             "delivery.ready" => $"handed over on {entry.Text("branch")}",
             "delivery.opened" => $"opened a draft pull request: {entry.Text("pullRequest")}",
             "delivery.failed" => $"{entry.Text("branch")} could not be delivered: {entry.Text("error")}",
+            "run.allowed" => "may run without asking: "
+                + (entry.Words("rules") is { Count: > 0 } rules ? string.Join(", ", rules) : "nothing"),
             "merge.done" => $"merged {entry.Text("branch")} into {entry.Text("target")}",
             "merge.conflicted" => $"{entry.Text("branch")} conflicted",
             "merge.failed" => $"{entry.Text("branch")} could not be merged: {entry.Text("error")}",

@@ -175,6 +175,18 @@ public static class JournalKinds
     /// <summary>A node's working tree was cleared away.</summary>
     public const string WorktreeTidied = "worktree.tidied";
 
+    /// <summary>A finished run's work was combined onto one branch to hand over.</summary>
+    public const string DeliveryReady = "delivery.ready";
+
+    /// <summary>A draft pull request was opened for that branch.</summary>
+    public const string DeliveryOpened = "delivery.opened";
+
+    /// <summary>That branch could not be pushed or its pull request opened.</summary>
+    public const string DeliveryFailed = "delivery.failed";
+
+    /// <summary>Commands allowed before the run started were given to every role.</summary>
+    public const string RunAllowed = "run.allowed";
+
     /// <summary>Every kind, in no particular order.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
@@ -186,7 +198,7 @@ public static class JournalKinds
         NodeTold, NodeAsked, NodeAnswered, NodeEnded, NodeFailed, NodeRetried, NodeStuck,
         PermissionAsked, ReportChecked, ReportUnreadable, RequestRefused, BriefRevised,
         GateReminded, GateRefused, GateOpened, GateDecided, MergeDone, MergeConflicted,
-        MergeFailed, WorktreeTidied, RunFollowUps.Proposed, RunFollowUps.Accepted,
+        MergeFailed, WorktreeTidied, DeliveryReady, DeliveryOpened, DeliveryFailed, RunAllowed, RunFollowUps.Proposed, RunFollowUps.Accepted,
         RunFollowUps.Dismissed,
     ];
 
