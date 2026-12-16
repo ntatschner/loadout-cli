@@ -673,11 +673,9 @@ setting aside or dropping, never carrying on. Carrying on would give the lead a
 turn with nothing in it that is the lead's to do, and it would hand the same
 criteria over again.
 
-Not yet: the run cannot push or open the pull request itself. That waits on
-the pull request work in "we need a way to", which will carry it out once you
-grant it. Once a run you ticked off ends done, the merge gate takes each
-node's branch into your repository as before. The combined branch is left
-where it is, for you to delete once it has landed.
+Once a run you ticked off ends done, its work goes where any finished run's
+does: see [Where the work goes](#where-the-work-goes). The combined branch is
+the one it opens the pull request from.
 
 ### Picking up a run that stopped on questions
 
@@ -836,6 +834,57 @@ looks wrong at a glance.
 Every run records which project and path it used, so `team status`, the
 dashboard and the launcher's screen can all say it afterwards. Runs recorded
 before that was written down simply do not show it.
+
+## Where the work goes
+
+A run that ends hands its work over on one branch, and opens a draft pull
+request from it when it finished and may. It does not merge into your checkout.
+
+1. Every node branch with commits is combined onto `teams-<run>`, in a tree of
+   the run's own under this machine's state directory. A run with one such
+   branch hands over that branch. Your checkout is never switched, merged into
+   or moved.
+2. This happens however the run ended, so a run that failed still leaves what
+   it built in one place, and says where.
+3. Only a run that ended done, with every node of its merge gate accepting,
+   goes further: it pushes the branch and opens a **draft** pull request whose
+   body carries the goal, what the lead said it did, and the done-when with
+   how the lead last read each.
+4. Pushing is an outward action. An autonomous run does it only when it was
+   given `git push`: the team names it under `outward_allowed_when_autonomous`,
+   and this machine agrees with `loadout config set team-outward-allowed`. Any
+   other run asks first, and a no leaves the branch where it is.
+5. The host is asked before anything is pushed. A missing or signed-out `gh`
+   is said, and nothing reaches the remote for a pull request that was never
+   going to open.
+
+Whenever it stops short, the run says what is left with the command that does
+it:
+
+```
+loadout team pr 20261216-0930-ab12 --draft
+```
+
+Left without `--node`, `team pr` opens the pull request from the branch the run
+handed over on. After the pull request is opened, the node trees are removed;
+their branches stay, because git cannot tell they are merged into a branch that
+has not landed yet.
+
+A run never merges its own pull request. Reading it is the point.
+
+**Merging into the checkout instead.** Every run did that before, and a team can
+still ask for it:
+
+```yaml
+rules:
+  gates:
+    merge: [reviewer, verifier]
+    deliver: checkout
+```
+
+`deliver` takes `pull-request`, the default, or `checkout`. A queued run already
+works in a worktree of its own, given to it with `--work-in`, so it merges into
+that tree as before and the queue opens its pull request.
 
 ## What a team is for, and how it always works
 

@@ -607,7 +607,8 @@ public sealed partial class TeamRunner : ITeamRunner
     /// the run ownership nothing holds a run while it goes, and a run whose
     /// process died cannot be told from one still going. Without the
     /// installed SDKs a run is not checked against the SDK its repository
-    /// pins, and its nodes find out by failing to build.
+    /// pins, and its nodes find out by failing to build. Without the repository
+    /// hosts a finished run hands over a branch and opens no pull request.
     /// </summary>
     public TeamRunner(
         IAgentLauncher launcher,
@@ -621,7 +622,8 @@ public sealed partial class TeamRunner : ITeamRunner
         Core.Teams.IRunOwnership? ownership = null,
         TimeProvider? timers = null,
         Core.Capabilities.ICapabilityOffers? offers = null,
-        Core.Teams.IInstalledSdks? sdks = null)
+        Core.Teams.IInstalledSdks? sdks = null,
+        Core.Git.IRepositoryHosts? hosts = null)
     {
         _offers = offers;
         _paths = paths;
@@ -639,10 +641,11 @@ public sealed partial class TeamRunner : ITeamRunner
         _workers = new StartWorkersStep(sessions, new ReviewTreeStep(projects, git), fold, git);
         _open = new OpenRunStep(paths, time, lifetime, projects, sessions, declare, sdks);
         _limits = new RoundLimitsStep(time, ownership);
-        _leadReport = new LeadReportStep(sessions, new IntegrateStep(projects, git, paths));
+        var integrate = new IntegrateStep(projects, git, paths);
+        _leadReport = new LeadReportStep(sessions, integrate);
         _briefRequests = new BriefRequestsStep(new DecideStep(time));
         _feedback = new FeedbackStep();
-        _close = new CloseRunStep(fold, new MergeStep(projects, git, paths, new TidyStep(git), _workers), declare, offers);
+        _close = new CloseRunStep(fold, new MergeStep(projects, git, paths, new TidyStep(git), _workers, integrate, hosts), declare, offers);
     }
 
     /// <inheritdoc />

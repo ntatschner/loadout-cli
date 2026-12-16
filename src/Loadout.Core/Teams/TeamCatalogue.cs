@@ -462,6 +462,13 @@ public sealed class TeamCatalogue : ITeamCatalogue
             Error("team-allow", $"Team '{team.Name}' sets allow, and {RunAllowances.Explain(notAllowed)}");
         }
 
+        if (!RunDelivery.IsKnown(team.Rules.Gates.Deliver))
+        {
+            Error(
+                "team-deliver",
+                $"Team '{team.Name}' sets deliver to '{team.Rules.Gates.Deliver}'. Write {RunDelivery.PullRequest} or {RunDelivery.Checkout}.");
+        }
+
         foreach (var gate in team.Rules.Gates.Merge)
         {
             if (!team.Nodes.ContainsKey(gate))

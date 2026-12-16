@@ -279,6 +279,14 @@ public sealed class TeamGates
     /// own configuration lets a team allow any.
     /// </summary>
     public List<string> OutwardAllowedWhenAutonomous { get; set; } = [];
+
+    /// <summary>
+    /// Where a finished run's work goes: <c>pull-request</c>, the default,
+    /// combines it on <c>teams-&lt;run&gt;</c> and opens a draft pull request
+    /// from it; <c>checkout</c> merges each node's branch into the project's
+    /// own checkout, as every run did before.
+    /// </summary>
+    public string Deliver { get; set; } = "pull-request";
 }
 
 /// <summary>

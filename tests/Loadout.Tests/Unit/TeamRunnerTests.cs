@@ -83,6 +83,18 @@ public sealed partial class TeamRunnerTests : IDisposable
     private static async Task<TeamDefinition> IteratingProjectAsync() =>
         (await new TeamCatalogue().LoadAsync(null, null, await SpecialistsAsync())).Find("iterating-project")!;
 
+    /// <summary>
+    /// The iterating project, merging into the checkout as every run did
+    /// before delivery: what the merge gate's own tests are about.
+    /// </summary>
+    private static async Task<TeamDefinition> CheckoutTeamAsync()
+    {
+        var team = await IteratingProjectAsync();
+        team.Rules.Gates.Deliver = RunDelivery.Checkout;
+
+        return team;
+    }
+
     private async Task<OperationResult<TeamRunOutcome>> RunAsync(
         TeamDefinition? team = null,
         string autonomy = "supervised",
@@ -102,19 +114,24 @@ public sealed partial class TeamRunnerTests : IDisposable
         string? origin = null,
         IRunOwnership? ownership = null,
         CancellationToken ct = default,
-        string? follows = null)
+        string? follows = null,
+        IRepositoryHosts? hosts = null,
+        IReadOnlyList<string>? outward = null,
+        string? projectPath = null)
     {
         return await new TeamRunner(
             _launcher,
             _paths,
             TimeProvider.System,
-            git is null ? null : new FakeProjects("demo", Path.Combine(_root, "repo")),
+            git is null ? null : new FakeProjects("demo", projectPath ?? Path.Combine(_root, "repo")),
             git,
             lifetime,
             tasks,
-            ownership: ownership).RunAsync(
+            ownership: ownership,
+            hosts: hosts).RunAsync(
             new TeamRunRequest("demo", team ?? await IteratingProjectAsync(), await SpecialistsAsync(),
                 "Add --since to loadout usage.", autonomy, dryRun, MaxRounds: rounds, Offline: true,
+                OutwardAllowed: outward,
                 Criteria: criteria, TakeRecommendationAfter: takeRecommendationAfter,
                 Budget: budget, MachineBudget: machineBudget, Task: task, Standing: standing,
                 OnTimeout: onTimeout, Origin: origin, Follows: follows),
@@ -3397,7 +3414,7 @@ public sealed partial class TeamRunnerTests : IDisposable
         // The implementer is briefed a second time, to resolve.
         _launcher.Script("role.implementer", Init("impl-2"), Result(ImplementerDone(), 0.04m));
 
-        var outcome = (await RunAsync(git: git)).Value!;
+        var outcome = (await RunAsync(team: await CheckoutTeamAsync(), git: git)).Value!;
 
         git.Merges.Should().Equal(
             "teams-" + outcome.RunId + "-implementer",
@@ -3422,7 +3439,7 @@ public sealed partial class TeamRunnerTests : IDisposable
 
         ScriptAGatedRun();
 
-        var outcome = (await RunAsync(git: git)).Value!;
+        var outcome = (await RunAsync(team: await CheckoutTeamAsync(), git: git)).Value!;
 
         _console.Confirmations.Should().Contain(one => one.StartsWith("Merge ", StringComparison.Ordinal));
         _console.Kinds.Should().Equal(GateKind.Merge);
@@ -3439,7 +3456,7 @@ public sealed partial class TeamRunnerTests : IDisposable
 
         ScriptAGatedRun();
 
-        var outcome = (await RunAsync(git: git)).Value!;
+        var outcome = (await RunAsync(team: await CheckoutTeamAsync(), git: git)).Value!;
 
         var journal = await File.ReadAllLinesAsync(Path.Combine(outcome.Directory!, "journal.jsonl"));
         journal.Should().Contain(l =>
@@ -3460,7 +3477,7 @@ public sealed partial class TeamRunnerTests : IDisposable
         ScriptAGatedRun();
         _launcher.Script("role.implementer", Init("impl-2"), Result(ImplementerDone(), 0.04m));
 
-        var outcome = (await RunAsync(git: git)).Value!;
+        var outcome = (await RunAsync(team: await CheckoutTeamAsync(), git: git)).Value!;
 
         git.Merges.Should().HaveCount(2, "it is tried again after the resolution and never a third time");
         outcome.Merged.Should().BeEmpty();
@@ -3479,13 +3496,13 @@ public sealed partial class TeamRunnerTests : IDisposable
         ScriptAGatedRun();
         _launcher.Script("role.implementer", Init("impl-2"), Result(ImplementerDone(), 0.04m));
 
-        var quiet = (await RunAsync(git: new FakeGit(Path.Combine(_root, "repo")))).Value!;
+        var quiet = (await RunAsync(team: await CheckoutTeamAsync(), git: new FakeGit(Path.Combine(_root, "repo")))).Value!;
 
         _launcher.Requests.Clear();
         ScriptAGatedRun();
         _launcher.Script("role.implementer", Init("impl-2"), Result(ImplementerDone(), 0.04m));
 
-        var conflicted = (await RunAsync(git: git)).Value!;
+        var conflicted = (await RunAsync(team: await CheckoutTeamAsync(), git: git)).Value!;
 
         conflicted.CostUsd.Should().Be(quiet.CostUsd + 0.04m, "the resolving node's turn is money the run spent");
     }
