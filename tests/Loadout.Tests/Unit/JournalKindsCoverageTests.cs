@@ -67,10 +67,33 @@ public sealed partial class JournalKindsCoverageTests
         unlisted.Should().BeEmpty("a kind a writer uses and JournalKinds.All never hears of has no template");
     }
 
+    [Fact]
+    public void A_comment_quoting_a_write_is_not_a_kind()
+    {
+        var root = Directory.CreateTempSubdirectory("journal-kinds-").FullName;
+
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "Writer.cs"), """
+                // Each step calls WriteAsync("node.example") when it ends.
+                /// <summary>Not <c>WriteAsync("doc.example")</c> either.</summary>
+                await journal.WriteAsync("run.example", payload);
+                """);
+
+            WrittenKinds(root).Select(kind => kind.Kind).Should().Equal("run.example");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     /// <summary>Every string literal passed first to a WriteAsync anywhere under src.</summary>
     /// <remarks>
     /// A UTF-8 literal (<c>"…"u8</c>) is a stream write, not a kind, and is
-    /// left out by the pattern rather than by naming the file it is in.
+    /// left out by the pattern rather than by naming the file it is in. So is a
+    /// call after <c>//</c> on its line: a comment explaining a write is not
+    /// one, and counting it made a comment fail the suite.
     /// </remarks>
     internal static IReadOnlyList<(string Kind, string File)> WrittenKinds(string root) =>
         [.. Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
@@ -79,7 +102,7 @@ public sealed partial class JournalKindsCoverageTests
             .SelectMany(file => Written().Matches(File.ReadAllText(file))
                 .Select(match => (match.Groups["kind"].Value, Path.GetFileName(file))))];
 
-    [GeneratedRegex("""WriteAsync\(\s*"(?<kind>[^"\\]*)"(?!u8)""")]
+    [GeneratedRegex("""(?<!//[^\r\n]*)WriteAsync\(\s*"(?<kind>[^"\\]*)"(?!u8)""")]
     private static partial Regex Written();
 
     private static string SourceRoot([CallerFilePath] string here = "") =>
