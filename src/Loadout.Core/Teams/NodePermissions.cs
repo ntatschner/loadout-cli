@@ -62,6 +62,12 @@ public sealed record NodePolicy(
 /// Where set, the only directories a write may land in at all. Null leaves the
 /// node's own rules and its agent to say where.
 /// </param>
+/// <param name="Tree">
+/// Where a shell command may write the files its arguments name, or a
+/// redirection land: the places a node's own tree can be, the team's
+/// directory and the temporary one. Null on a policy written before it was
+/// carried, which holds such a write to the catalogue alone.
+/// </param>
 /// <remarks>
 /// <para>
 /// The tool catalogue is why this exists. Its verify records, audit log, heads
@@ -78,7 +84,8 @@ public sealed record NodePolicy(
 public sealed record WriteScope(
     IReadOnlyList<string> Closed,
     IReadOnlyList<string> Open,
-    IReadOnlyList<string>? Only = null)
+    IReadOnlyList<string>? Only = null,
+    IReadOnlyList<string>? Tree = null)
 {
     /// <summary>
     /// Why a write to this path is refused, or null where it may land there.
@@ -142,6 +149,117 @@ public sealed record WriteScope(
         return null;
     }
 
+    /// <summary>
+    /// Why a shell command may not write this path, or null where it may.
+    /// </summary>
+    /// <param name="path">A path as the command spelled it.</param>
+    /// <param name="place">Where the shell is by now, after any change of directory before it.</param>
+    /// <remarks>
+    /// <para>
+    /// A relative path is the shell's own directory, which is the node's tree
+    /// until a <c>cd</c> says otherwise. A <c>cd</c> to a full path is
+    /// followed, so <c>cd &lt;tree&gt; &amp;&amp; rm -rf bin</c> is judged as
+    /// that tree's <c>bin</c>. A <c>cd</c> this cannot follow - home, back,
+    /// a variable - leaves every relative path after it refused.
+    /// </para>
+    /// <para>
+    /// Where a <see cref="Tree"/> is carried, the path must also be in it.
+    /// The catalogue is guarded either way.
+    /// </para>
+    /// </remarks>
+    internal string? ShellRefusal(string? path, ShellPlace place)
+    {
+        var named = ShellPath(path);
+
+        if (named.Length == 0)
+        {
+            return Refusal(null);
+        }
+
+        string full;
+
+        if (Path.IsPathFullyQualified(named))
+        {
+            full = named;
+        }
+        else if (Path.IsPathRooted(named))
+        {
+            return $"'{named}' is not a full path, so where it lands cannot be checked. Name it in full, with its drive.";
+        }
+        else if (place.Lost)
+        {
+            return $"'{named}' is relative to a directory the command moved to, and where that is cannot be told. "
+                + "Name the path in full, or change directory to a full path first.";
+        }
+        else if (place.Root is { } root)
+        {
+            full = Path.Combine(root, place.Relative, named);
+        }
+        else
+        {
+            // Still somewhere in the node's own tree.
+            return Refusal(Path.Join(place.Relative, named), locatable: true);
+        }
+
+        if (Refusal(full, locatable: true) is { } refused)
+        {
+            return refused;
+        }
+
+        if (Tree is { } tree)
+        {
+            string resolved;
+
+            try
+            {
+                resolved = Path.GetFullPath(full);
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                return $"'{named}' is not a path that can be checked.";
+            }
+
+            if (!tree.Any(one => Inside(resolved, one)))
+            {
+                return $"'{named}' is outside every place a node's working tree can be ({string.Join(", ", tree)}). "
+                    + "Report what you needed to write and why, rather than finding another way to write it.";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// A path as a shell gave it, read as this machine reads one.
+    /// </summary>
+    /// <remarks>
+    /// Git Bash on Windows spells <c>C:\Users</c> as <c>/c/Users</c> and its
+    /// temporary directory as <c>/tmp</c>. Neither is a full path to
+    /// Windows, and both used to be judged as relative to the node's tree,
+    /// so a redirection to <c>/c/...</c> reached anywhere on the drive.
+    /// </remarks>
+    internal static string ShellPath(string? path)
+    {
+        var named = (path ?? string.Empty).Trim().Trim('"', '\'');
+
+        if (!OperatingSystem.IsWindows() || named.Length == 0 || named[0] != '/')
+        {
+            return named;
+        }
+
+        if (named.Length >= 2 && char.IsAsciiLetter(named[1]) && (named.Length == 2 || named[2] == '/'))
+        {
+            return $"{char.ToUpperInvariant(named[1])}:/{(named.Length > 3 ? named[3..] : string.Empty)}";
+        }
+
+        if (named == "/tmp" || named.StartsWith("/tmp/", StringComparison.Ordinal))
+        {
+            return Path.Combine(Path.GetTempPath(), named.Length > 5 ? named[5..] : string.Empty);
+        }
+
+        return named;
+    }
+
     /// <summary>Whether a full path is the directory or anything under it.</summary>
     /// <remarks>
     /// By whole directory names, so <c>tools/drafts-old</c> is not inside
@@ -160,6 +278,16 @@ public sealed record WriteScope(
         return string.Equals(path, root, comparison)
             || path.StartsWith(root + Path.DirectorySeparatorChar, comparison);
     }
+}
+
+/// <summary>Where a shell is, part way through a command line.</summary>
+/// <param name="Root">The full directory a <c>cd</c> moved to, or null while still in the node's own tree.</param>
+/// <param name="Relative">Where it has moved since, relative to <paramref name="Root"/> or to the tree.</param>
+/// <param name="Lost">Whether a <c>cd</c> went somewhere that cannot be told.</param>
+internal readonly record struct ShellPlace(string? Root, string Relative, bool Lost)
+{
+    /// <summary>Where every command starts: the node's own directory.</summary>
+    public static ShellPlace Start { get; } = new(null, string.Empty, false);
 }
 
 /// <summary>
@@ -937,6 +1065,265 @@ public static partial class NodePermissions
     /// </summary>
     public const string WriteScopeRule = "write-scope";
 
+    /// <summary>
+    /// Whether a rule allows a command that writes the files its arguments
+    /// name, which the agent must not be handed to run unasked.
+    /// </summary>
+    /// <remarks>
+    /// The agent runs whatever is on its own list without asking the gate, so
+    /// a rule like <c>Bash(cp :*)</c> handed to it was a copy anywhere,
+    /// unread. Kept off its list, every such call comes to the gate, which
+    /// reads the arguments and allows what lands in the node's own tree.
+    /// </remarks>
+    public static bool WritesByArguments(string rule)
+    {
+        if (string.IsNullOrWhiteSpace(rule))
+        {
+            return false;
+        }
+
+        var open = rule.IndexOf('(', StringComparison.Ordinal);
+
+        if (open < 0 || !rule.EndsWith(')') || rule[..open].Trim() is not ("Bash" or "PowerShell"))
+        {
+            return false;
+        }
+
+        var pattern = rule[(open + 1)..^1].Trim();
+
+        pattern = pattern.EndsWith(":*", StringComparison.Ordinal) ? pattern[..^2]
+            : pattern.EndsWith('*') ? pattern[..^1]
+            : pattern;
+
+        return WrittenBy(pattern) is not null;
+    }
+
+    /// <summary>
+    /// The paths a command writes by its arguments, or null for a command that
+    /// writes nothing that way.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>mkdir</c>, <c>rm</c>, <c>rmdir</c>, <c>touch</c> and <c>tee</c>
+    /// write every operand, and <c>mv</c> too, since it takes its sources
+    /// away. <c>cp</c> writes its last operand, or the directory its
+    /// <c>-t</c> names.
+    /// </para>
+    /// <para>
+    /// The git commands that change files - <c>apply</c>, <c>restore</c>,
+    /// <c>checkout</c>, <c>mv</c>, <c>rm</c> - write into the tree they run
+    /// in: the shell's directory, or wherever <c>-C</c>, <c>--work-tree</c>
+    /// or <c>--git-dir</c> point them. A path they name in full is written
+    /// too. A patch <c>git apply</c> reads is read, not written.
+    /// </para>
+    /// </remarks>
+    internal static IReadOnlyList<string>? WrittenBy(string words)
+    {
+        var all = Words(words);
+
+        if (all.Count == 0)
+        {
+            return null;
+        }
+
+        var arguments = all.Skip(1).ToList();
+
+        return all[0] switch
+        {
+            "mkdir" or "rm" or "rmdir" or "touch" or "tee" or "mv" => Operands(arguments),
+            "cp" => Copied(arguments),
+            "git" => GitWrites(arguments),
+            _ => null,
+        };
+    }
+
+    private static readonly HashSet<string> GitWriting =
+        new(StringComparer.Ordinal) { "apply", "restore", "checkout", "mv", "rm" };
+
+    private static List<string> Operands(IEnumerable<string> arguments)
+    {
+        var operands = new List<string>();
+        var ended = false;
+
+        foreach (var argument in arguments)
+        {
+            if (!ended && argument == "--")
+            {
+                ended = true;
+
+                continue;
+            }
+
+            if (!ended && argument.Length > 1 && argument[0] == '-')
+            {
+                continue;
+            }
+
+            operands.Add(argument);
+        }
+
+        return operands;
+    }
+
+    private static List<string> Copied(List<string> arguments)
+    {
+        for (var i = 0; i < arguments.Count; i++)
+        {
+            var argument = arguments[i];
+
+            if (argument is "-t" or "--target-directory")
+            {
+                return i + 1 < arguments.Count ? [arguments[i + 1]] : [];
+            }
+
+            if (argument.StartsWith("--target-directory=", StringComparison.Ordinal))
+            {
+                return [argument["--target-directory=".Length..]];
+            }
+        }
+
+        var operands = Operands(arguments);
+
+        return operands.Count == 0 ? [] : [operands[^1]];
+    }
+
+    private static List<string>? GitWrites(List<string> arguments)
+    {
+        var places = new List<string>();
+        var i = 0;
+
+        while (i < arguments.Count && arguments[i].StartsWith('-'))
+        {
+            var argument = arguments[i];
+
+            if (argument is "-C" or "--work-tree" or "--git-dir" or "-c" && i + 1 < arguments.Count)
+            {
+                if (argument != "-c")
+                {
+                    places.Add(arguments[i + 1]);
+                }
+
+                i += 2;
+
+                continue;
+            }
+
+            foreach (var named in (string[])["--work-tree=", "--git-dir="])
+            {
+                if (argument.StartsWith(named, StringComparison.Ordinal))
+                {
+                    places.Add(argument[named.Length..]);
+                }
+            }
+
+            i++;
+        }
+
+        if (i >= arguments.Count || !GitWriting.Contains(arguments[i]))
+        {
+            return null;
+        }
+
+        if (places.Count == 0)
+        {
+            places.Add(".");
+        }
+
+        if (arguments[i] != "apply")
+        {
+            places.AddRange(Operands(arguments.Skip(i + 1)).Where(one => Path.IsPathRooted(WriteScope.ShellPath(one))));
+        }
+
+        return places;
+    }
+
+    /// <summary>One part of a command as the shell would hand it its words: split on spaces outside quotes, quotes taken off.</summary>
+    internal static List<string> Words(string words)
+    {
+        var all = new List<string>();
+        var current = new StringBuilder();
+        char? quote = null;
+        var any = false;
+
+        foreach (var c in words)
+        {
+            if (quote is { } open)
+            {
+                if (c == open)
+                {
+                    quote = null;
+                }
+                else
+                {
+                    current.Append(c);
+                }
+
+                continue;
+            }
+
+            if (c is '\'' or '"')
+            {
+                quote = c;
+                any = true;
+
+                continue;
+            }
+
+            if (char.IsWhiteSpace(c))
+            {
+                if (current.Length > 0 || any)
+                {
+                    all.Add(current.ToString());
+                    current.Clear();
+                    any = false;
+                }
+
+                continue;
+            }
+
+            current.Append(c);
+        }
+
+        if (current.Length > 0 || any)
+        {
+            all.Add(current.ToString());
+        }
+
+        return all;
+    }
+
+    /// <summary>Where the shell is after a change of directory.</summary>
+    private static ShellPlace Moved(string words, ShellPlace place)
+    {
+        var all = Words(words);
+
+        if (all.Count < 2 || all[0] == "popd")
+        {
+            return place with { Lost = true };
+        }
+
+        var raw = all[1];
+
+        if (raw == "-" || raw.StartsWith('~') || raw.Contains('$', StringComparison.Ordinal) || raw.Contains('%', StringComparison.Ordinal))
+        {
+            return place with { Lost = true };
+        }
+
+        var target = WriteScope.ShellPath(raw);
+
+        if (Path.IsPathFullyQualified(target))
+        {
+            return new ShellPlace(target, string.Empty, false);
+        }
+
+        if (Path.IsPathRooted(target) || place.Lost)
+        {
+            return place with { Lost = true };
+        }
+
+        return place with { Relative = Path.Join(place.Relative, target) };
+    }
+
     /// <summary>A node name as a file name: instance names carry a slash.</summary>
     public static string FileSafe(string node) => Safe(node);
 
@@ -1058,6 +1445,7 @@ public static partial class NodePermissions
 
         var several = parts.Count > 1;
         PermissionDecision? decided = null;
+        var place = ShellPlace.Start;
 
         foreach (var part in parts)
         {
@@ -1067,9 +1455,17 @@ public static partial class NodePermissions
             words = Unassigned(words);
 
             // Nothing but a variable being set, or a change of directory:
-            // neither runs anything, and whatever follows is judged itself.
-            if (words.Length == 0 || IsChangeOfDirectory(words))
+            // neither runs anything, and whatever follows is judged itself -
+            // from wherever the change of directory left it.
+            if (words.Length == 0)
             {
+                continue;
+            }
+
+            if (IsChangeOfDirectory(words))
+            {
+                place = Moved(words, place);
+
                 continue;
             }
 
@@ -1086,7 +1482,7 @@ public static partial class NodePermissions
             // target says. Relative is the shell's own directory, which is the
             // node's tree.
             if (policy.Writes is { } scope
-                && targets.Select(one => scope.Refusal(one, locatable: true)).FirstOrDefault(one => one is not null) is { } refused)
+                && targets.Select(one => scope.ShellRefusal(one, place)).FirstOrDefault(one => one is not null) is { } refused)
             {
                 return new PermissionDecision(
                     false,
@@ -1102,6 +1498,20 @@ public static partial class NodePermissions
                 return several
                     ? one with { Reason = $"Part of that command, '{Shorten(words)}': {one.Reason}", Blocked = Shorten(words) }
                     : one;
+            }
+
+            // Allowed by a rule, which says what may run and not where it
+            // may write. A command that writes by its arguments lands where
+            // they say, held to the scope like any file tool.
+            if (policy.Writes is { } held
+                && WrittenBy(words) is { } written
+                && written.Select(path => held.ShellRefusal(path, place)).FirstOrDefault(why => why is not null) is { } outside)
+            {
+                return new PermissionDecision(
+                    false,
+                    $"'{Shorten(part)}' writes where its arguments say. {outside}",
+                    WriteScopeRule,
+                    Blocked: several ? Shorten(part) : null);
             }
 
             decided ??= one;

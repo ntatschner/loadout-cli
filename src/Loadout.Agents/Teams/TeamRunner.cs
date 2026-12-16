@@ -599,7 +599,9 @@ public sealed partial class TeamRunner : ITeamRunner
     /// kind. Without the task service a run is still recorded in its own
     /// journal, and only the project's task list goes without it. Without
     /// the run ownership nothing holds a run while it goes, and a run whose
-    /// process died cannot be told from one still going.
+    /// process died cannot be told from one still going. Without the
+    /// installed SDKs a run is not checked against the SDK its repository
+    /// pins, and its nodes find out by failing to build.
     /// </summary>
     public TeamRunner(
         IAgentLauncher launcher,
@@ -612,7 +614,8 @@ public sealed partial class TeamRunner : ITeamRunner
         Core.Tools.IToolRegistry? tools = null,
         Core.Teams.IRunOwnership? ownership = null,
         TimeProvider? timers = null,
-        Core.Capabilities.ICapabilityOffers? offers = null)
+        Core.Capabilities.ICapabilityOffers? offers = null,
+        Core.Teams.IInstalledSdks? sdks = null)
     {
         _offers = offers;
         _paths = paths;
@@ -628,7 +631,7 @@ public sealed partial class TeamRunner : ITeamRunner
 
         _watchAsks = new WatchAsksStep(time);
         _workers = new StartWorkersStep(sessions, new ReviewTreeStep(projects, git), fold, git);
-        _open = new OpenRunStep(paths, time, lifetime, projects, sessions, declare);
+        _open = new OpenRunStep(paths, time, lifetime, projects, sessions, declare, sdks);
         _limits = new RoundLimitsStep(time, ownership);
         _leadReport = new LeadReportStep(sessions, new IntegrateStep(projects, git, paths));
         _briefRequests = new BriefRequestsStep(new DecideStep(time));

@@ -101,6 +101,42 @@ public sealed class RoleToolsTests
         Allowed(edits, "Write").Should().BeTrue();
     }
 
+    /// <summary>
+    /// Every command a node of each posture was refused across ten runs,
+    /// quoted from their streams, beside what the posture now says.
+    /// </summary>
+    [Theory]
+    [InlineData("implement", "git apply --check fix.patch", true)]
+    [InlineData("implement", "git restore -- src/Loadout.Cli/packages.lock.json", true)]
+    [InlineData("implement", "git checkout -- src/a.cs", true)]
+    [InlineData("implement", "mkdir -p scratch", true)]
+    [InlineData("implement", "mv a.cs b.cs", true)]
+    [InlineData("implement", "rm -rf bin", true)]
+    [InlineData("review", "git fetch -q origin", true)]
+    [InlineData("review", "dotnet --list-sdks", true)]
+    [InlineData("review", "dotnet test 2>&1 | head", true)]
+    [InlineData("investigate", "dotnet --list-sdks", true)]
+    [InlineData("investigate", "loadout memory show pinned-sdk-missing", true)]
+    [InlineData("coordinate", "loadout task show release-docs-specialist-validation", true)]
+    [InlineData("coordinate", "git branch -a | grep 20261210", true)]
+    [InlineData("review", "loadout instructions explain --help", true)]
+
+    // Still not: a judging posture changes nothing, and fetching into a named
+    // ref would move a branch.
+    [InlineData("review", "git restore -- src/a.cs", false)]
+    [InlineData("review", "mkdir -p /tmp/rvsdk", false)]
+    [InlineData("investigate", "rm -rf bin", false)]
+    [InlineData("coordinate", "git apply fix.patch", false)]
+    [InlineData("review", "git fetch origin main:main", false)]
+    [InlineData("implement", "git stash", false)]
+    [InlineData("implement", "git branch -a -D main", false)]
+    public void What_ten_runs_were_refused_and_what_each_posture_now_allows(string mode, string command, bool allowed)
+    {
+        var lists = RoleTools.Compose(mode, "commit", [], []);
+
+        Allowed(lists, "Bash", command).Should().Be(allowed, $"{mode} and '{command}'");
+    }
+
     [Fact]
     public void A_role_with_no_posture_is_exactly_what_it_lists()
     {

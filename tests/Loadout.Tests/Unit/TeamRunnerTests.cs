@@ -1411,6 +1411,69 @@ public sealed partial class TeamRunnerTests : IDisposable
         options.AllowedTools.Should().NotContain("Write", "a bare rule would approve a write anywhere without the gate");
     }
 
+    [Fact]
+    public async Task A_run_on_a_repository_whose_pinned_sdk_is_missing_starts_nothing()
+    {
+        var repo = Path.Combine(_root, "pinned");
+        Directory.CreateDirectory(repo);
+        File.WriteAllText(Path.Combine(repo, "global.json"), """{ "sdk": { "version": "10.0.405", "rollForward": "disable" } }""");
+
+        var team = await IteratingProjectAsync();
+        var result = await new TeamRunner(
+                _launcher, _paths, TimeProvider.System, new FakeProjects("demo", repo), sdks: new FixedSdks(["10.0.403"]))
+            .RunAsync(new TeamRunRequest("demo", team, await SpecialistsAsync(), "goal", "autonomous"), _console);
+
+        result.Failed.Should().BeTrue();
+        result.Error.Should().Contain("10.0.405").And.Contain("10.0.403");
+        _launcher.Requests.Should().BeEmpty("no node should find out by failing to build");
+    }
+
+    [Fact]
+    public async Task A_run_whose_pinned_sdk_is_installed_starts()
+    {
+        var repo = Path.Combine(_root, "pinned-present");
+        Directory.CreateDirectory(repo);
+        File.WriteAllText(Path.Combine(repo, "global.json"), """{ "sdk": { "version": "10.0.405", "rollForward": "disable" } }""");
+        _launcher.Script("role.project-lead", Init("lead-1"), Result(LeadDone(), 0.05m), Result(LeadDone(), 0.05m));
+
+        var team = await IteratingProjectAsync();
+        var result = await new TeamRunner(
+                _launcher, _paths, TimeProvider.System, new FakeProjects("demo", repo), sdks: new FixedSdks(["10.0.405"]))
+            .RunAsync(new TeamRunRequest("demo", team, await SpecialistsAsync(), "goal", "autonomous"), _console);
+
+        result.Failed.Should().BeFalse(result.Error);
+        _launcher.Requests.Should().NotBeEmpty();
+    }
+
+    private sealed class FixedSdks(IReadOnlyList<string> versions) : IInstalledSdks
+    {
+        public IReadOnlyList<string>? Versions() => versions;
+    }
+
+    [Fact]
+    public async Task An_implementer_s_commands_that_write_by_argument_go_to_the_gate()
+    {
+        _launcher.Script("role.project-lead", Init("lead-1"), Result(LeadRequests(AskImplementer()), 0.05m), Result(LeadDone(), 0.09m));
+        _launcher.Script("role.implementer", Init("impl-1"), Result(ImplementerDone(), 0.03m));
+
+        var outcome = (await RunAsync()).Value!;
+
+        var options = _launcher.Requests.Single(one => one.Request.Specialists?.Contains("role.implementer") == true).Options;
+        var policy = Directory.GetFiles(outcome.Directory!, "policy-implementer*.json")
+            .Select(one => NodePermissions.Read(one)!)
+            .Single();
+
+        // The gate may allow them; the agent may not allow them itself, or
+        // their arguments are never read.
+        policy.Allow.Should().Contain(["Bash(cp :*)", "Bash(git apply:*)", "Bash(mkdir :*)"]);
+        options.AllowedTools.Should().NotContain(["Bash(cp :*)", "Bash(git apply:*)", "Bash(mkdir :*)"]);
+        options.AllowedTools.Should().Contain("Bash(dotnet test:*)", "a command that writes nothing by argument still runs without asking");
+
+        // Held to the places a node's tree can be.
+        policy.Writes!.Tree.Should().Contain(Path.Combine(_paths.Paths.State, "worktrees"));
+        policy.Writes.Tree.Should().NotContain(_paths.Paths.State);
+    }
+
     private void CatalogueReachIsOnlyDraftsAndInbox()
     {
         var catalogue = Path.GetFullPath(Path.Combine(_paths.Paths.State, "tools"));
