@@ -469,6 +469,16 @@ public sealed record RunSummary(
     public IReadOnlyList<RunFollowUp> FollowUps { get; init; } = [];
 
     /// <summary>
+    /// The one branch the run handed its work over on, or null for a run that
+    /// made none - every run before delivery, and one that merged into the
+    /// checkout instead.
+    /// </summary>
+    public string? Delivery { get; init; }
+
+    /// <summary>The draft pull request the run opened from <see cref="Delivery"/>, or null where it opened none.</summary>
+    public string? PullRequest { get; init; }
+
+    /// <summary>
     /// What the run handed to a person when nothing left was something it could
     /// do, with each criterion they have since checked, or null where it never
     /// handed anything over.
@@ -1089,6 +1099,8 @@ public sealed class RunJournal : IRunJournal
         // belonged to a wait that ended with the run.
         DateTimeOffset? reopened = null;
         var merged = new List<string>();
+        string? delivery = null;
+        string? pullRequest = null;
         var turns = new List<RunTurn>();
         var timeline = new List<RunRound>();
         var conflicts = 0;
@@ -1441,6 +1453,14 @@ public sealed class RunJournal : IRunJournal
                     resolved = null;
                     break;
 
+                case "delivery.ready" when entry.Text("branch") is { Length: > 0 } branch:
+                    delivery = branch;
+                    break;
+
+                case "delivery.opened" when entry.Text("pullRequest") is { Length: > 0 } opened:
+                    pullRequest = opened;
+                    break;
+
                 case "merge.done" when entry.Text("branch") is { Length: > 0 } branch:
                     if (!merged.Contains(branch, StringComparer.Ordinal))
                     {
@@ -1497,6 +1517,8 @@ public sealed class RunJournal : IRunJournal
             Follows = follows,
             Resolved = resolved,
             FollowUps = RunFollowUps.Fold(events),
+            Delivery = delivery,
+            PullRequest = pullRequest,
             Handover = handover is null
                 ? null
                 : handover with
@@ -1662,6 +1684,9 @@ public sealed class RunJournal : IRunJournal
             "gate.refused" => "the merge gate was not satisfied",
             "gate.opened" => $"merge gate open for {entry.Text("branch")}",
             "gate.decided" => $"merge {(entry.Yes("allowed") ? "allowed" : "refused")}",
+            "delivery.ready" => $"handed over on {entry.Text("branch")}",
+            "delivery.opened" => $"opened a draft pull request: {entry.Text("pullRequest")}",
+            "delivery.failed" => $"{entry.Text("branch")} could not be delivered: {entry.Text("error")}",
             "merge.done" => $"merged {entry.Text("branch")} into {entry.Text("target")}",
             "merge.conflicted" => $"{entry.Text("branch")} conflicted",
             "merge.failed" => $"{entry.Text("branch")} could not be merged: {entry.Text("error")}",

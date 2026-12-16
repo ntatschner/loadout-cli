@@ -11,7 +11,7 @@ using Spectre.Console.Cli;
 
 namespace Loadout.Cli.Commands;
 
-/// <summary>Opens a pull request for what one node of a run produced.</summary>
+/// <summary>Opens a pull request for what a run produced, or one node of it.</summary>
 /// <remarks>
 /// <para>
 /// The end of the line for a node's work: it has a branch, the branch has a
@@ -31,7 +31,7 @@ namespace Loadout.Cli.Commands;
 /// already there the push is a no-op and gh says the pull request exists.
 /// </para>
 /// </remarks>
-[Description("Open a pull request for what one node of a run produced.")]
+[Description("Open a pull request for what a run produced, or one node of it.")]
 [CommandMeta(CommandCategory.Start, Intent = "pr pull request github open branch node run", Mutates = true)]
 public sealed class TeamPrCommand : AsyncCommand<TeamPrCommand.Settings>
 {
@@ -58,7 +58,9 @@ public sealed class TeamPrCommand : AsyncCommand<TeamPrCommand.Settings>
     public sealed class Settings : RunSettings
     {
         [CommandOption("--node <NODE>")]
-        [Description("Whose work, as the run names it. The only one with a branch when there is one.")]
+        [Description(
+            "Whose work, as the run names it. Left out, the branch the run handed its work over on, "
+            + "or the only node with a branch.")]
         public string? Node { get; init; }
 
         [CommandOption("--base <BRANCH>")]
@@ -111,6 +113,17 @@ public sealed class TeamPrCommand : AsyncCommand<TeamPrCommand.Settings>
                 ExitCode.RepositoryUnavailable);
         }
 
+        // The branch the run handed its work over on, where it made one and
+        // no node was named: everything the run did, in one pull request.
+        if (settings.Node is not { Length: > 0 } && run.Delivery is { Length: > 0 } delivered)
+        {
+            return await OpenAsync(
+                output, settings, repository, delivered,
+                settings.Title is { Length: > 0 } named ? named : RunDelivery.Title(run.Goal, run.RunId),
+                DeliveryBody(run, delivered),
+                cancellationToken).ConfigureAwait(false);
+        }
+
         var node = Pick(run, settings.Node);
 
         if (node is null)
@@ -124,10 +137,23 @@ public sealed class TeamPrCommand : AsyncCommand<TeamPrCommand.Settings>
                 ExitCode.InvalidArguments);
         }
 
-        var branch = node.Branch!;
-        var title = settings.Title is { Length: > 0 } given ? given : Title(run, node);
-        var body = Body(run, node);
+        return await OpenAsync(
+            output, settings, repository, node.Branch!,
+            settings.Title is { Length: > 0 } given ? given : Title(run, node),
+            Body(run, node),
+            cancellationToken).ConfigureAwait(false);
+    }
 
+    /// <summary>Pushes a branch and opens a pull request from it, or says what it would do.</summary>
+    private async Task<int> OpenAsync(
+        CommandOutput output,
+        Settings settings,
+        string repository,
+        string branch,
+        string title,
+        string body,
+        CancellationToken cancellationToken)
+    {
         if (settings.DryRun)
         {
             output.WriteLine(
@@ -210,6 +236,15 @@ public sealed class TeamPrCommand : AsyncCommand<TeamPrCommand.Settings>
 
         return CommandOutput.Success();
     }
+
+    /// <summary>A pull request's body for the branch a run handed over on.</summary>
+    private static string DeliveryBody(RunSummary run, string branch) =>
+        RunDelivery.Body(
+            run.Goal, run.RunId, run.Team, final: null,
+            [.. run.Covered?.Select(one => one.Criterion) ?? []],
+            run.Readings,
+            run.Branches.Count > 1 ? run.Branches : [branch],
+            run.CostUsd);
 
     /// <summary>Which node's work this is about.</summary>
     /// <remarks>

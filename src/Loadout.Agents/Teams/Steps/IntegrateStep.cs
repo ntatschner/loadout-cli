@@ -46,7 +46,14 @@ internal sealed class IntegrateStep
     /// The branches the handover should name: the integration branch where
     /// one was made, or the node branches where it was not.
     /// </summary>
-    public async Task<IReadOnlyList<string>> RunAsync(RunContext run, JournalWriter journal, CancellationToken ct)
+    /// <remarks>
+    /// Once a run: a handover combines them, and the close that follows
+    /// delivers what the handover made rather than combining them again.
+    /// </remarks>
+    public async Task<IReadOnlyList<string>> RunAsync(RunContext run, JournalWriter journal, CancellationToken ct) =>
+        run.Integrated ??= await CombineAsync(run, journal, ct).ConfigureAwait(false);
+
+    private async Task<IReadOnlyList<string>> CombineAsync(RunContext run, JournalWriter journal, CancellationToken ct)
     {
         var branches = run.Branches.Values.Distinct(StringComparer.Ordinal).ToList();
 
