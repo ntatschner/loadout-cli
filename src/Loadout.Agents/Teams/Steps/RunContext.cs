@@ -72,6 +72,12 @@ internal sealed class RunContext
     /// <summary>What the run put on branches of its own, by node.</summary>
     public Dictionary<string, string> Branches { get; set; } = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// The branches the run's work was combined into, once it has been, so a
+    /// handover and the close that follows it combine them only once.
+    /// </summary>
+    public IReadOnlyList<string>? Integrated { get; set; }
+
     /// <summary>What the team's merge gate nodes decided, by node.</summary>
     public Dictionary<string, string> Decisions { get; set; } = new(StringComparer.Ordinal);
 

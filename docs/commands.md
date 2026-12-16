@@ -196,7 +196,7 @@
 | `loadout team resume` | Pick up a team run that has ended, where it stopped: `--usd` for more money or `none` for no cap, `--rounds` for more rounds, `--message` for the lead, one `--answer` per question the lead stopped on, or `--without-answers` to carry on without. Refuses a run with questions open and neither when nobody can be asked. Says what the lead's next turn is likely to cost first |
 | `loadout team handover` | What a run handed to you because only you could do it: a push, a CI run, or a check by hand. `--check <n>` ticks one off as review evidence in your name; once every one is ticked the run is judged again and ends done |
 | `loadout team name` | Name a run's room, or clear the name to get the worked-out one back |
-| `loadout team pr` | Open a pull request for what one node of a run produced |
+| `loadout team pr` | Open a pull request for what a run produced, or one node of it |
 | `loadout pr list` | The branches waiting to land: a queued run's own branch with its pull request, and each node branch its gate did not merge, pending. Says how long each has waited, which have gone from the repository, and how far each is behind the branch it would land in, or that it is in it already, as of the last fetch; `--all` adds the merged and abandoned |
 | `loadout pr open` | Push a pending branch and open its pull request against the default branch, titled from its task; `--draft` opens it as a draft. Works on GitHub, GitLab and Azure DevOps through their own CLIs, and checks you are signed in before anything is pushed |
 | `loadout pr ready` | Mark a waiting branch's draft pull request ready for review |

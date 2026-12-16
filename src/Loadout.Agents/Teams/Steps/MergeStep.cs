@@ -18,19 +18,25 @@ internal sealed class MergeStep
     private readonly IPlatformPaths _paths;
     private readonly TidyStep _tidy;
     private readonly StartWorkersStep _workers;
+    private readonly IntegrateStep _integrate;
+    private readonly IRepositoryHosts? _hosts;
 
     public MergeStep(
         Core.Projects.IProjectService? projects,
         IGitManager? git,
         IPlatformPaths paths,
         TidyStep tidy,
-        StartWorkersStep workers)
+        StartWorkersStep workers,
+        IntegrateStep integrate,
+        IRepositoryHosts? hosts = null)
     {
         _projects = projects;
         _git = git;
         _paths = paths;
         _tidy = tidy;
         _workers = workers;
+        _integrate = integrate;
+        _hosts = hosts;
     }
 
     /// <summary>
@@ -102,6 +108,17 @@ internal sealed class MergeStep
         }
 
         var left = string.Join(", ", branches.Values);
+
+        // Delivered as one branch and a draft pull request, unless the team
+        // asks to merge into the checkout or the run is already working in a
+        // tree of its own - a queued run's worktree is its delivery branch,
+        // and the queue opens its pull request.
+        if (!RunDelivery.IntoCheckout(team) && await OwnCheckoutAsync(request, ct).ConfigureAwait(false) is { } primary)
+        {
+            await DeliverAsync(run, journal, request, team, runId, autonomy, console, primary, ct).ConfigureAwait(false);
+
+            return merged;
+        }
 
         if (!string.Equals(ended, "done", StringComparison.Ordinal))
         {
@@ -353,6 +370,219 @@ internal sealed class MergeStep
         }
 
         return again.Value;
+    }
+
+    /// <summary>
+    /// The project's own checkout, where the run is working in it, or null
+    /// where it is working in a linked worktree or cannot be resolved.
+    /// </summary>
+    /// <remarks>
+    /// Asked of git's own list of worktrees, so a run given a tree with
+    /// <c>--work-in</c> is told apart from one in the checkout without being
+    /// told which it is.
+    /// </remarks>
+    private async Task<string?> OwnCheckoutAsync(TeamRunRequest request, CancellationToken ct)
+    {
+        if (_projects is null || _git is null)
+        {
+            return null;
+        }
+
+        var resolution = await _projects.ResolveAsync(request.ProjectHandle, ct).ConfigureAwait(false);
+
+        if (resolution.Failed || resolution.Value?.LocalPath is not { Length: > 0 } repository)
+        {
+            return null;
+        }
+
+        var listed = await _git.ListWorktreesAsync(repository, ct).ConfigureAwait(false);
+
+        if (listed.Failed)
+        {
+            return null;
+        }
+
+        var here = Path.GetFullPath(repository).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+        var tree = listed.Value!.FirstOrDefault(one => string.Equals(
+            Path.GetFullPath(one.Path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), here, comparison));
+
+        return tree is { IsPrimary: true } ? repository : null;
+    }
+
+    /// <summary>
+    /// Hands the run's work over as one branch, and opens a draft pull
+    /// request from it where the run finished and may.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The branch is made whatever the run's ending, in a tree of its own,
+    /// so a run that failed still hands over what it built and the person's
+    /// checkout is never touched. Only a run that finished with its gate
+    /// satisfied goes further, because a pull request is the run saying the
+    /// work is ready to be read.
+    /// </para>
+    /// <para>
+    /// Pushing is outward. An autonomous run does it where it was given
+    /// <c>git push</c>; any other run asks, with a no leaving the branch where
+    /// it is. Either way, what was not done is said with the command that
+    /// does it.
+    /// </para>
+    /// </remarks>
+    private async Task DeliverAsync(
+        RunContext run,
+        JournalWriter journal,
+        TeamRunRequest request,
+        TeamDefinition team,
+        string runId,
+        string autonomy,
+        ITeamConsole console,
+        string repository,
+        CancellationToken ct)
+    {
+        var warnings = run.Warnings;
+        var branches = await _integrate.RunAsync(run, journal, ct).ConfigureAwait(false);
+
+        if (branches.Count != 1)
+        {
+            warnings.Add(
+                $"The run's work is on {string.Join(", ", branches)}, which could not be combined into one branch. "
+                + "Open a pull request from each with: loadout team pr " + runId + " --node <node> --draft");
+
+            return;
+        }
+
+        var branch = branches[0];
+        var by = RunDelivery.Command(runId);
+
+        await journal.WriteAsync(
+            "delivery.ready", null, new { branch, from = run.Branches.Values.Distinct(StringComparer.Ordinal) }, ct)
+            .ConfigureAwait(false);
+
+        if (!string.Equals(run.Ended, "done", StringComparison.Ordinal))
+        {
+            warnings.Add($"The run ended {run.Ended}, so no pull request was opened. What it built is on {branch}: {by}");
+
+            return;
+        }
+
+        if (Ungated(team, run.Branches, run.Decisions) is { Count: > 0 } missing)
+        {
+            warnings.Add(
+                $"No pull request was opened: the gate needs {string.Join(" and ", team.Rules.Gates.Merge)}, and "
+                + $"{string.Join("; ", missing)}. The work is on {branch}: {by}");
+            await journal.WriteAsync("gate.refused", null, new { gate = team.Rules.Gates.Merge, run.Decisions }, ct)
+                .ConfigureAwait(false);
+
+            return;
+        }
+
+        if (_hosts is null)
+        {
+            warnings.Add($"The work is on {branch}. This runner cannot open pull requests: {by}");
+
+            return;
+        }
+
+        var chosen = await _hosts.ForAsync(run.Slug.Length > 0 ? run.Slug : request.ProjectHandle, repository, ct)
+            .ConfigureAwait(false);
+
+        if (chosen.Failed)
+        {
+            warnings.Add($"The work is on {branch}. No pull request was opened: {chosen.Error}");
+
+            return;
+        }
+
+        var host = chosen.Value!.Host;
+
+        if (!host.OpensPullRequests)
+        {
+            warnings.Add($"The work is on {branch}. This project lands with local git, which has no pull requests: loadout pr merge {branch}");
+
+            return;
+        }
+
+        if (await host.UnavailableAsync(repository, ct).ConfigureAwait(false) is { } cannot)
+        {
+            warnings.Add($"The work is on {branch}. No pull request was opened: {cannot} Then: {by}");
+
+            return;
+        }
+
+        var what = $"Push {branch} and open a draft pull request";
+
+        await journal.WriteAsync("gate.opened", null, new { gate = "deliver", branch }, ct).ConfigureAwait(false);
+
+        var allowed = RunDelivery.MayPushUnasked(autonomy, request.OutwardAllowed)
+            || (autonomy != "autonomous" && await console.ConfirmAsync(what, GateKind.Merge, ct).ConfigureAwait(false));
+
+        await journal.WriteAsync("gate.decided", null, new { gate = "deliver", branch, allowed }, ct).ConfigureAwait(false);
+
+        if (!allowed)
+        {
+            warnings.Add(
+                autonomy == "autonomous"
+                    ? $"The work is on {branch}. Nothing was pushed: this run was not given '{RunDelivery.Push}'. "
+                      + $"A team allows it with outward_allowed_when_autonomous, and this machine with "
+                      + $"'loadout config set team-outward-allowed'. Or by hand: {by}"
+                    : $"The work is on {branch}, not pushed, because you said not to: {by}");
+
+            return;
+        }
+
+        var pushed = await _git!.PushWithUpstreamAsync(repository, "origin", branch, ct).ConfigureAwait(false);
+
+        if (pushed.Failed)
+        {
+            warnings.Add($"{branch} could not be pushed: {pushed.Error} Then: {by}");
+            await journal.WriteAsync("delivery.failed", null, new { branch, error = pushed.Error }, ct).ConfigureAwait(false);
+
+            return;
+        }
+
+        var opened = await host.OpenAsync(
+            repository,
+            new PullRequestOpening(
+                branch,
+                RunDelivery.Title(request.Goal, runId),
+                RunDelivery.Body(
+                    request.Goal, runId, team.Name, run.Final, run.Criteria, run.LastReadings,
+                    [.. run.Branches.Values.Distinct(StringComparer.Ordinal)], run.Cost),
+                Draft: true),
+            ct).ConfigureAwait(false);
+
+        if (opened.Failed)
+        {
+            warnings.Add($"{branch} was pushed, but the pull request could not be opened: {opened.Error} Then: {by}");
+            await journal.WriteAsync("delivery.failed", null, new { branch, error = opened.Error }, ct).ConfigureAwait(false);
+
+            return;
+        }
+
+        await journal.WriteAsync("delivery.opened", null, new { branch, pullRequest = opened.Value }, ct).ConfigureAwait(false);
+        console.Note($"Opened a draft pull request from {branch}: {opened.Value}");
+        warnings.Add($"Draft pull request: {opened.Value}");
+
+        // The node trees have done their work: everything in them is on the
+        // branch the pull request is from. Their branches stay, because a
+        // branch git cannot see is merged is not one to delete.
+        foreach (var node in run.Branches)
+        {
+            var trees = await _git.ListWorktreesAsync(repository, ct).ConfigureAwait(false);
+
+            if (trees.Value?.FirstOrDefault(one => !one.IsPrimary && string.Equals(one.Branch, node.Value, StringComparison.Ordinal))
+                is { } tree)
+            {
+                var removed = await _git.RemoveWorktreeAsync(repository, tree.Path, ct).ConfigureAwait(false);
+
+                if (removed.Failed)
+                {
+                    warnings.Add($"The worktree at {tree.Path} was kept: {removed.Error}");
+                }
+            }
+        }
     }
 
     // The same place TeamRunner keeps a team's work, worked out the same way.
