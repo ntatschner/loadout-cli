@@ -39,6 +39,7 @@ internal sealed class OpenRunStep
     private readonly NodeSessions _sessions;
     private readonly DeclareStep _declare;
     private readonly IInstalledSdks? _sdks;
+    private readonly Core.Git.IGitManager? _git;
 
     public OpenRunStep(
         IPlatformPaths paths,
@@ -47,7 +48,8 @@ internal sealed class OpenRunStep
         Core.Projects.IProjectService? projects,
         NodeSessions sessions,
         DeclareStep declare,
-        IInstalledSdks? sdks = null)
+        IInstalledSdks? sdks = null,
+        Core.Git.IGitManager? git = null)
     {
         _paths = paths;
         _time = time;
@@ -56,6 +58,7 @@ internal sealed class OpenRunStep
         _sessions = sessions;
         _declare = declare;
         _sdks = sdks;
+        _git = git;
     }
 
     /// <summary>
@@ -207,7 +210,7 @@ internal sealed class OpenRunStep
         if (_sdks is not null
             && await PathAsync(request, ct).ConfigureAwait(false) is { } repository
             && _sdks.Versions() is { } installed
-            && PinnedSdk.Refusal(repository, installed) is { } missing)
+            && await SdkRefusalAsync(repository, installed, resuming, ct).ConfigureAwait(false) is { } missing)
         {
             if (!request.DryRun)
             {
@@ -577,6 +580,49 @@ internal sealed class OpenRunStep
     /// said where it went is worth more than one that says where it would go
     /// today.
     /// </remarks>
+    /// <summary>
+    /// Why the run cannot build, or null: the checkout's pinned SDK, which new
+    /// nodes branch from, and for a run picked up again the pin in each
+    /// worktree its nodes already have, which is where they carry on building.
+    /// </summary>
+    /// <remarks>
+    /// Checking only the checkout refused a resume for a stale branch there
+    /// while the run's own worktrees pinned an installed SDK, and would let
+    /// through one whose worktrees pinned a missing one.
+    /// </remarks>
+    private async Task<string?> SdkRefusalAsync(
+        string repository, IReadOnlyList<string> installed, RunResumption? resuming, CancellationToken ct)
+    {
+        if (PinnedSdk.Refusal(repository, installed) is { } missing)
+        {
+            return missing;
+        }
+
+        if (resuming is not { Branches.Count: > 0 } || _git is null)
+        {
+            return null;
+        }
+
+        var trees = await _git.ListWorktreesAsync(repository, ct).ConfigureAwait(false);
+
+        if (trees.Failed)
+        {
+            return null;
+        }
+
+        var branches = resuming.Branches.Values.ToHashSet(StringComparer.Ordinal);
+
+        foreach (var tree in trees.Value!.Where(one => !one.IsPrimary && one.Branch is { } branch && branches.Contains(branch)))
+        {
+            if (PinnedSdk.Refusal(tree.Path, installed) is { } pinned)
+            {
+                return $"The worktree for {tree.Branch} ({tree.Path}) carries on this run, and: {pinned}";
+            }
+        }
+
+        return null;
+    }
+
     private async Task<string?> PathAsync(TeamRunRequest request, CancellationToken ct)
     {
         if (_projects is null)
