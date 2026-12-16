@@ -61,6 +61,10 @@ public sealed record TriggerRequest(string Team, string Goal, string? Project = 
 /// What a timed question does when nobody answers, as <c>team run --on-timeout</c>
 /// takes it, or null for the team's own.
 /// </param>
+/// <param name="Allow">
+/// Commands every node may run without asking, one <c>team run --allow</c>
+/// each, or null for none beyond the team's own.
+/// </param>
 /// <remarks>
 /// <para>
 /// Nothing here is checked against anything. Whether that team exists, whether
@@ -89,7 +93,8 @@ public sealed record StartRequest(
     string? Budget = null,
     string? Task = null,
     IReadOnlyList<string>? DropProjectDoneWhen = null,
-    string? OnTimeout = null);
+    string? OnTimeout = null,
+    IReadOnlyList<string>? Allow = null);
 
 /// <summary>A team the page asked be written.</summary>
 /// <param name="Name">What to call it. Lowercase and hyphenated, as the built-ins are.</param>

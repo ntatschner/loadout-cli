@@ -266,6 +266,7 @@
   async function submit(kind: SheetKind, v: SheetValues): Promise<string> {
     if (kind === 'run') {
       const done = v.done.split('\n').map((one) => one.trim()).filter(Boolean);
+      const allowed = v.allow.split('\n').map((one) => one.trim()).filter(Boolean);
       const before = studio.runs.map((run) => run.id);
       const answer = await teamApi.start({
         team: v.team,
@@ -276,6 +277,7 @@
         ...(v.usd ? { budget: v.usd } : {}),
         ...(done.length ? { criteria: done } : {}),
         ...(v.dropped.length ? { dropProjectDoneWhen: v.dropped } : {}),
+        ...(allowed.length ? { allow: allowed } : {}),
         ...(v.after ? { takeRecommendationAfter: v.after, onTimeout: v.timeout } : {}),
       });
 
@@ -288,7 +290,7 @@
       return 'Started. Its page opens as soon as the run is listed.';
     }
 
-    await runJob(sheetPath(kind), sheetWords(kind, v));
+    await runJob(sheetPath(kind), sheetWords(kind, v, sheetTeams.find((one) => one.name === v.team)?.posture));
     void loadOverview();
 
     return kind === 'make' ? `Written. $ loadout team edit ${v.name} --path-only says where.` : daemon?.daemon ? 'Scheduled. The daemon fires it.' : 'Scheduled. It will not fire until the daemon is running.';

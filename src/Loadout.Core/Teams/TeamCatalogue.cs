@@ -457,6 +457,11 @@ public sealed class TeamCatalogue : ITeamCatalogue
             Error("team-budget", $"Team '{team.Name}' sets budget.usd to {usd}. Give it a figure above zero, or '{UsdCap.NoneWord}' for no cap.");
         }
 
+        if (RunAllowances.Parse(team.Rules.Allow).Refused is { Count: > 0 } notAllowed)
+        {
+            Error("team-allow", $"Team '{team.Name}' sets allow, and {RunAllowances.Explain(notAllowed)}");
+        }
+
         if (!RunDelivery.IsKnown(team.Rules.Gates.Deliver))
         {
             Error(

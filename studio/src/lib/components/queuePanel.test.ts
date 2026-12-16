@@ -219,7 +219,23 @@ describe('QueuePanel', () => {
     await fireEvent.input(within(form).getByLabelText('Stays open for'), { target: { value: '6h' } });
     await fireEvent.click(within(form).getByRole('button', { name: 'Save the window' }));
 
-    expect(acted).toEqual([['team queue window', ['builders', '--at', '23:30', '--for', '6h']]]);
+    expect(acted).toEqual([['team queue window', ['builders', '--at', '23:30', '--for', '6h', '--autonomy', 'supervised']]]);
+  });
+
+  it('starts each run in the posture chosen for the window, the one it has when changed', async () => {
+    const { acted } = setup({ window: { at: '22:00', lengthMinutes: 480, autonomy: 'autonomous', open: false } });
+
+    const note = screen.getByRole('group', { name: "When builders' queue runs" });
+    await fireEvent.click(within(note).getByRole('button', { name: 'Change the window' }));
+    const form = screen.getByRole('form', { name: "builders' queue window" });
+    const posture = within(form).getByRole('radiogroup', { name: 'Each run it starts' });
+
+    expect(within(posture).getByRole('radio', { name: /autonomous/ }).getAttribute('aria-checked')).toBe('true');
+
+    await fireEvent.click(within(posture).getByRole('radio', { name: /supervised/ }));
+    await fireEvent.click(within(form).getByRole('button', { name: 'Save the window' }));
+
+    expect(acted).toEqual([['team queue window', ['builders', '--at', '22:00', '--for', '8h', '--autonomy', 'supervised']]]);
   });
 
   it('shows the window it has, open or not, and takes it away', async () => {

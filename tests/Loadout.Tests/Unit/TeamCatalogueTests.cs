@@ -217,6 +217,7 @@ public sealed class TeamCatalogueTests : IDisposable
     [InlineData("lead: a\nnodes: { a: { role: role.project-lead } }\nrules: { autonomy: yolo }", "team-autonomy", "manual, supervised or autonomous")]
     [InlineData("lead: a\nnodes: { a: { role: role.project-lead } }\nrules: { gates: { outward: allow } }", "team-outward", "may only ask")]
     [InlineData("lead: a\nnodes: { a: { role: role.project-lead } }\nrules: { gates: { merge: [nobody] } }", "team-merge-gate", "'nobody'")]
+    [InlineData("lead: a\nnodes: { a: { role: role.project-lead } }\nrules: { allow: [\"git push\"] }", "team-allow", "'git push' cannot be allowed")]
     [InlineData("lead: a\nnodes: { a: { role: role.project-lead } }\nrules: { gates: { deliver: main } }", "team-deliver", "'main'")]
     [InlineData("lead: a\nnodes: { a: { role: role.project-lead } }\nrules: { take_recommendation_after: soon }", "team-recommendation-wait", "not a duration")]
     [InlineData("lead: a\nnodes: { a: { role: role.project-lead } }\nrules: { on_timeout: shrug }", "team-on-timeout", "think-again-once")]

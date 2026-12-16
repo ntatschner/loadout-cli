@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { quoted } from './commands';
 import { codeTokens, diffLines, fileKind, inline, markdown, parseCsv } from './files';
-import { sheetCommand, sheetProblem, sheetValues, type SheetTeam } from './teamSheet';
+import { schedulePosture, sheetCommand, sheetProblem, sheetValues, type SheetTeam } from './teamSheet';
 import { depthKey, gateButtons, gateKind, pruneCommand, pruneSentence, type GateAsk } from './teams';
 import { boardRunsOf, boardTeamsOf, keptRuns, livenessOf, nodeWord, runWord, startedRun, unowned } from './teamsData';
 import { signalOf } from './signals';
@@ -110,9 +110,26 @@ describe('the team sheets', () => {
     expect(sheetCommand('make', sheetValues({ name: 'quick-review', from: 'review-shape', forProject: true, project: 'starstats' }))).toBe(
       '$ loadout team new quick-review --from review-shape --for-this-project --project starstats',
     );
-    expect(sheetCommand('schedule', { ...base, name: 'nightly', usd: '3' })).toBe('$ loadout team schedule add nightly iterating-project "Make the docs true" --project starstats --every 24h --usd 3');
+    expect(sheetCommand('schedule', { ...base, name: 'nightly', usd: '3' })).toBe('$ loadout team schedule add nightly iterating-project "Make the docs true" --project starstats --every 24h --autonomy supervised --usd 3');
     expect(sheetCommand('schedule', { ...base, name: 'nightly', when: 'at', at: '02:30' })).toContain('--at 02:30');
     expect(sheetCommand('schedule', { ...base, name: 'nightly', when: 'on' })).toContain('--on commit');
+  });
+
+  it('allows each command on its own line, and nothing when the box is empty', () => {
+    expect(sheetCommand('run', { ...base, allow: 'git apply\n\n  mkdir  ' })).toContain('--allow "git apply" --allow mkdir');
+    expect(sheetCommand('run', base)).not.toContain('--allow');
+  });
+
+  it('sends the posture a schedule shows, even when it is the team\'s own', () => {
+    // Sending nothing for "supervised" left an autonomous team's schedule autonomous.
+    const nightly = { ...base, name: 'nightly' };
+
+    expect(sheetCommand('schedule', nightly, 'autonomous')).toContain('--autonomy autonomous');
+    expect(sheetCommand('schedule', { ...nightly, autonomy: 'supervised' }, 'autonomous')).toContain('--autonomy supervised');
+    expect(sheetCommand('schedule', nightly, 'supervised')).toContain('--autonomy supervised');
+    expect(sheetCommand('schedule', { ...nightly, autonomy: 'manual' }, 'autonomous')).toContain('--autonomy supervised');
+    expect(schedulePosture('', 'autonomous')).toBe('autonomous');
+    expect(schedulePosture('', null)).toBe('supervised');
   });
 
   it('refuses a run with no goal, a template, or a budget of nothing', () => {

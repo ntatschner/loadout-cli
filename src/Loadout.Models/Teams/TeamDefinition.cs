@@ -181,6 +181,14 @@ public sealed class TeamRules
     /// <summary>What the run holds for a decision.</summary>
     public TeamGates Gates { get; set; } = new();
 
+    /// <summary>
+    /// Shell commands every node may run without asking, such as
+    /// <c>git apply</c>: given to each role as the run starts, as if somebody
+    /// had answered "don't ask again". Still held to each role's deny list and
+    /// write scope.
+    /// </summary>
+    public List<string> Allow { get; set; } = [];
+
     /// <summary>Conditions that end a run: goal_met, budget_spent, no_progress_2_rounds.</summary>
     public List<string> StopWhen { get; set; } = [];
 

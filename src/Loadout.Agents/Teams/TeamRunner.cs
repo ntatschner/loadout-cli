@@ -114,6 +114,11 @@ namespace Loadout.Agents.Teams;
 /// For a run picked up after stopping on questions, each question its lead left
 /// open beside the person's answer.
 /// </param>
+/// <param name="Allow">
+/// Commands every node may run without asking, from <c>team run --allow</c>,
+/// beside the team's own <c>allow</c>. Already checked by
+/// <see cref="Core.Teams.RunAllowances"/>.
+/// </param>
 /// <param name="WithoutAnswers">
 /// For such a run, that the person chose to carry on without answering, which
 /// the lead is told rather than left to find the same questions again.
@@ -146,7 +151,8 @@ public sealed record TeamRunRequest(
     string? Origin = null,
     string? Follows = null,
     IReadOnlyList<ResumeAnswer>? ResumeAnswers = null,
-    bool WithoutAnswers = false);
+    bool WithoutAnswers = false,
+    IReadOnlyList<string>? Allow = null);
 
 /// <summary>
 /// A project's standing done-when criteria as they reach one run.
