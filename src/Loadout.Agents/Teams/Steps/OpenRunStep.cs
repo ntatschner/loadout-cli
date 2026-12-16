@@ -380,6 +380,8 @@ internal sealed class OpenRunStep
                 },
                 ct).ConfigureAwait(false);
 
+            await AllowAsync(request, team, directory, journal, ct).ConfigureAwait(false);
+
             // The run carried on from names this one, so either end of the
             // link can be found from the other. Whatever was decided about it
             // stands; this adds only which run came of it. A run carried on
@@ -600,5 +602,43 @@ internal sealed class OpenRunStep
         var resolution = await _projects.ResolveAsync(request.ProjectHandle, ct).ConfigureAwait(false);
 
         return resolution.Value?.Entry.Slug ?? request.ProjectHandle;
+    }
+
+    /// <summary>
+    /// Gives every role in the team the commands the team and the person
+    /// allowed up front, as grants the run's page lists and can take back.
+    /// </summary>
+    /// <remarks>
+    /// The clock is read only where there is something to give, so a run with
+    /// nothing allowed reads it exactly as often as it did before.
+    /// </remarks>
+    private async Task AllowAsync(
+        TeamRunRequest request,
+        TeamDefinition team,
+        string directory,
+        JournalWriter journal,
+        CancellationToken ct)
+    {
+        var fromTeam = RunAllowances.Parse(team.Rules.Allow).Rules;
+        var fromRun = RunAllowances.Parse(request.Allow).Rules;
+        var rules = fromTeam.Concat(fromRun).Distinct(StringComparer.Ordinal).ToList();
+
+        if (rules.Count == 0)
+        {
+            return;
+        }
+
+        var now = _time.GetUtcNow();
+        var roles = team.Nodes.Values.Select(node => node.Role).Distinct(StringComparer.Ordinal).ToList();
+
+        foreach (var role in roles)
+        {
+            foreach (var rule in rules)
+            {
+                RunGrants.Agree(directory, role, rule, now);
+            }
+        }
+
+        await journal.WriteAsync("run.allowed", null, new { rules, fromTeam, fromRun, roles }, ct).ConfigureAwait(false);
     }
 }

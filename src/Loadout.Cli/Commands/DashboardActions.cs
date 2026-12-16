@@ -645,6 +645,16 @@ internal static partial class DashboardActions
             }
         }
 
+        // One option per command, passed as typed: the command refuses one it
+        // cannot allow, which is where the page hears why.
+        foreach (var allowed in asking.Allow ?? [])
+        {
+            if (allowed?.Trim() is { Length: > 0 } command)
+            {
+                arguments.Add(Joined("--allow", command));
+            }
+        }
+
         arguments.Add("--non-interactive");
 
         return arguments;

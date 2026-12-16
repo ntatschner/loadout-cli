@@ -1560,6 +1560,17 @@ public sealed class TeamRunCommand : AsyncCommand<TeamRunCommand.Settings>
             + "The lead must report a verdict and evidence for every one.")]
         public string[] DoneWhen { get; init; } = [];
 
+        /// <summary>Commands every node may run without asking, for this run.</summary>
+        /// <remarks>
+        /// An autonomous run asks nobody, so before this it could not be
+        /// widened at all: the node was refused and the run stopped.
+        /// </remarks>
+        [CommandOption("--allow <COMMAND>")]
+        [Description(
+            "A shell command every node may run without asking, such as \"git apply\". Repeat it for each. "
+            + "Given as if you had said don't ask again, and still held to where each node may write.")]
+        public string[] Allow { get; init; } = [];
+
         /// <summary>
         /// Leave every one of the project's standing criteria out of this run.
         /// </summary>
@@ -1706,6 +1717,8 @@ public sealed class TeamRunCommand : AsyncCommand<TeamRunCommand.Settings>
             // What this machine let the team keep of what it asked for. A run
             // does not work this out for itself.
             OutwardAllowed: ceiling.Allowed,
+
+            Allow: [.. settings.Allow.Where(one => !string.IsNullOrWhiteSpace(one))],
 
             Remediation: machine?.Teams.Remediation,
 
@@ -1889,6 +1902,11 @@ public sealed class TeamRunCommand : AsyncCommand<TeamRunCommand.Settings>
         }
 
         var autonomy = (settings.Autonomy ?? team.Rules.Autonomy).Trim().ToLowerInvariant();
+
+        if (RunAllowances.Parse(settings.Allow).Refused is { Count: > 0 } notAllowed)
+        {
+            return output.Fail(RunAllowances.Explain(notAllowed), ExitCode.InvalidArguments);
+        }
 
         if (autonomy == "manual" && !settings.AllowsPrompting && !settings.DryRun && !Serving(_paths, _processes))
         {

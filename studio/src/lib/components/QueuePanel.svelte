@@ -102,6 +102,7 @@
   // the one thing here that reaches outside this machine, and it is turned
   // off from the same line that says so.
   import HaloButton from './HaloButton.svelte';
+  import ModePicker from './ModePicker.svelte';
 
   interface Props {
     queue: QueueRead;
@@ -147,14 +148,17 @@
   let timing = $state(false);
   let opensAt = $state('22:00');
   let openFor = $state('8h');
+  /** What each run the window starts does; never manual, since nobody is watching. */
+  let windowPosture = $state<'supervised' | 'autonomous'>('supervised');
 
   function editWindow() {
     opensAt = opening?.at ?? '22:00';
     openFor = opening ? span(opening.lengthMinutes) : '8h';
+    windowPosture = opening?.autonomy === 'autonomous' ? 'autonomous' : 'supervised';
     timing = true;
   }
 
-  const windowWords = $derived([team, '--at', opensAt.trim(), '--for', openFor.trim()]);
+  const windowWords = $derived([team, '--at', opensAt.trim(), '--for', openFor.trim(), '--autonomy', windowPosture]);
 
   async function saveWindow() {
     if ((await act('team queue window', windowWords, `${whose(team)} queue has its window`)) !== false) {
@@ -359,6 +363,12 @@
         <label class="lab" for={`${uid}-for`}>Stays open for</label>
         <input id={`${uid}-for`} class="ls-text" type="text" autocomplete="off" bind:value={openFor} placeholder="8h" />
       </div>
+      <ModePicker
+        label="Each run it starts"
+        options={[{ name: 'supervised', desc: 'holds at the gates the team names' }, { name: 'autonomous', desc: 'holds for nothing, within its caps' }]}
+        selected={windowPosture === 'autonomous' ? 1 : 0}
+        onchange={(name) => (windowPosture = name === 'autonomous' ? 'autonomous' : 'supervised')}
+      />
       <p class="calm small">The daemon has to be running for anything to happen in it.</p>
       <HaloButton label="Save the window" solid cmd={`$ loadout team queue window ${windowWords.join(' ')}`} disabledReason={disabledReason ?? (!opensAt.trim() || !openFor.trim() ? 'Say when it opens and for how long' : undefined)} onpress={() => void saveWindow()} />
     </form>

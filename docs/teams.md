@@ -158,6 +158,42 @@ it could not be read while the run was held.
   the ones this machine has agreed to. In manual and supervised runs that list
   is ignored entirely.
 
+Every place a run can start from offers the choice. In Studio, a schedule
+always sends the posture it shows, including when that is the team's own, and
+a queue's window says which posture each run it starts takes.
+
+## Commands its nodes may run without asking
+
+A node that needs a command its role does not cover asks. In a supervised run
+you can answer "don't ask again". An autonomous run asks nobody, so before this
+it could not be widened at all: the node was refused, and the run stopped.
+
+Say them before the run starts instead:
+
+```
+loadout team run iterating-project "Fix the login" --allow "git apply" --allow mkdir
+```
+
+A team can carry its own in the team file:
+
+```yaml
+rules:
+  allow: [git apply, mkdir]
+```
+
+Each one is given to every role in the team when the run starts, as if you had
+answered "don't ask again", so it is listed with the run's other grants and
+`team grants revoke` takes it back. Three things it never does:
+
+1. It never reaches past a role's deny list, or past where a node may write.
+2. It never allows a chain: `git status && rm -rf .` is refused, as each part
+   would need allowing on its own.
+3. It never allows an outward action such as `git push`. Those have their own
+   two keys: the team's `outward_allowed_when_autonomous`, and this machine's
+   `team-outward-allowed`.
+
+Studio's run sheet has the same box, one command per line.
+
 ## What a run may spend
 
 Three currencies, all optional, all in the team file:
