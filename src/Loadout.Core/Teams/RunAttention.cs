@@ -101,6 +101,23 @@ public static class RunAttention
     public const decimal Overrun = 1.1m;
 
     /// <summary>
+    /// What a <see cref="AttentionKind.Spending"/> reason is about when the
+    /// run has already spent its budget.
+    /// </summary>
+    /// <remarks>
+    /// Kept apart from <see cref="Projected"/> so the two have different keys:
+    /// a projection is a guess that may never come true, a spent budget is a
+    /// fact, and whoever is told about one should not take it for the other.
+    /// </remarks>
+    public const string Spent = "spent";
+
+    /// <summary>
+    /// What a <see cref="AttentionKind.Spending"/> reason is about when the
+    /// run is only projected to overrun.
+    /// </summary>
+    public const string Projected = "projected";
+
+    /// <summary>
     /// What makes a reason the same reason from one look to the next: the
     /// run, the kind and what it is about.
     /// </summary>
@@ -289,7 +306,8 @@ public static class RunAttention
             return new Attention(
                 AttentionKind.Spending,
                 $"It has spent {run.CostUsd:0.00} of its {budget:0.00} budget.",
-                "it finishes, or you stop it");
+                "it finishes, or you stop it",
+                Spent);
         }
 
         var elapsed = run.Elapsed;
@@ -307,7 +325,8 @@ public static class RunAttention
             : new Attention(
                 AttentionKind.Spending,
                 $"At this rate it reaches about {projected:0.00} against a budget of {budget:0.00}.",
-                "it slows down, or finishes under");
+                "it slows down, or finishes under",
+                Projected);
     }
 
     private static string Rounds(int rounds) =>
