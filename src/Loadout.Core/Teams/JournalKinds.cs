@@ -13,7 +13,7 @@ namespace Loadout.Core.Teams;
 /// printed as its bare kind.
 /// </para>
 /// <para>
-/// A test scans the source for every <c>WriteAsync("…")</c> and fails on a
+/// A test scans the source for every <c>WriteAsync</c> call with a literal kind and fails on a
 /// kind missing here, so a new writer cannot add a kind nothing describes.
 /// </para>
 /// </remarks>

@@ -119,6 +119,21 @@ public sealed class RunNarrativeGoldenTests
         }
     }
 
+    [Theory]
+    [InlineData(45, "45s")]
+    [InlineData(50 * 60, "50m")]
+    [InlineData((2 * 60 + 5) * 60, "2h 05m")]
+    [InlineData(((3 * 24) + 4) * 3600, "3d 04h")]
+    public void Time_running_is_said_in_the_largest_unit_that_reads(int seconds, string said)
+    {
+        // A run left a few days read as "2191h 08m", which nobody can read at a glance.
+        var events = Events(Path.Combine(Here(), "Narrative", "not-responding.jsonl"));
+        var run = RunJournal.Fold(RunId, Path.Combine(Path.GetTempPath(), "loadout-narrative-none"), events);
+
+        RunNarrative.Now(run, run.Started.AddSeconds(seconds), new Liveness.Live(), [])
+            .Should().Contain($" · {said} · ");
+    }
+
     private static Case Replay() =>
         new("Replay", Epoch.AddMinutes(1), Epoch.AddMilliseconds(5), new Liveness.Live());
 

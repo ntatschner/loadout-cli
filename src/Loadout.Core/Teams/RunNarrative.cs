@@ -215,10 +215,33 @@ public static class RunNarrative
 
         var said = Said(entry);
 
-        return said is null
-            ? $"{Subject(entry)} {Unknown} ({entry.Kind})"
-            : said.Length == 0 ? null : $"{Subject(entry)} {said}";
+        if (said is null)
+        {
+            return $"{Subject(entry)} {Unknown} ({entry.Kind})";
+        }
+
+        if (said.Length == 0)
+        {
+            return null;
+        }
+
+        // The log's own wording already carries its subject for the run's own
+        // events - "round 2 of 5", "the merge gate was not satisfied" - so
+        // putting "the run" in front made "the run round 2 of 5". A node's
+        // line still starts with the node; the sentences written here for the
+        // run are verbs, and keep "the run" as theirs.
+        return entry.Node is { Length: > 0 } || Verbs.Contains(entry.Kind)
+            ? $"{Subject(entry)} {said}"
+            : char.ToUpperInvariant(said[0]) + said[1..];
     }
+
+    /// <summary>The run's events whose sentence here starts with a verb, so needs a subject.</summary>
+    private static readonly HashSet<string> Verbs = new(StringComparer.Ordinal)
+    {
+        JournalKinds.RunIntegrated, JournalKinds.RunIntegrationConflicted, JournalKinds.GoalUnmet,
+        JournalKinds.ConflictBriefed, JournalKinds.RunPaused, JournalKinds.RunResumed, JournalKinds.RunTold,
+        JournalKinds.RunRejudged, JournalKinds.NodeTurn, JournalKinds.NodeDoing, JournalKinds.NodeSaid,
+    };
 
     /// <summary>Whether a sentence is the one for a kind this build cannot describe.</summary>
     public static bool Undescribed(string? sentence) =>
@@ -314,7 +337,7 @@ public static class RunNarrative
 
     private static string Count(int count, string what) => count == 1 ? $"1 {what}" : $"{count} {what}s";
 
-    /// <summary>An elapsed time, short: 45s, 50m, 2h 05m.</summary>
+    /// <summary>An elapsed time, short: 45s, 50m, 2h 05m, 3d 04h.</summary>
     private static string Span(TimeSpan span)
     {
         if (span < TimeSpan.Zero)
@@ -324,7 +347,8 @@ public static class RunNarrative
 
         return span < TimeSpan.FromMinutes(1) ? $"{(int)span.TotalSeconds}s"
             : span < TimeSpan.FromHours(1) ? $"{(int)span.TotalMinutes}m"
-            : $"{(int)span.TotalHours}h {span.Minutes:00}m";
+            : span < TimeSpan.FromDays(1) ? $"{(int)span.TotalHours}h {span.Minutes:00}m"
+            : $"{(int)span.TotalDays}d {span.Hours:00}h";
     }
 
     private static string Ago(TimeSpan span) =>

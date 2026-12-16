@@ -20,10 +20,11 @@
   import RunLanded, { type RunLanding } from '../lib/components/RunLanded.svelte';
   import RunNumbers from '../lib/components/RunNumbers.svelte';
   import RunShape from '../lib/components/RunShape.svelte';
+  import RunStory from '../lib/components/RunStory.svelte';
   import SayToNode from '../lib/components/SayToNode.svelte';
   import Signal from '../lib/components/Signal.svelte';
   import Spend from '../lib/components/Spend.svelte';
-  import { readJson, teamApi, type NodeDiff, type Outcome, type Run, type RunGrant, type StreamStep } from '../lib/api';
+  import { readJson, teamApi, type NodeDiff, type Outcome, type Run, type RunGrant, type RunStoryRead, type StreamStep } from '../lib/api';
   import { diffLines, type OutboxRead } from '../lib/files';
   import { runJob } from '../lib/jobs';
   import { router } from '../lib/router.svelte';
@@ -47,6 +48,8 @@
   // What its nodes may do without asking, read again whenever the run moves
   // on, which is when a "don't ask again" can have been answered.
   let grants = $state<{ run: string; list: RunGrant[] } | null>(null);
+  let told = $state<{ run: string; read: RunStoryRead } | null>(null);
+  const toldHere = $derived(told?.run === id ? told.read : null);
   const grantsHere = $derived(grants?.run === id ? grants.list : []);
   let problem = $state<string | null>(null);
   let budget = $state('');
@@ -92,6 +95,24 @@
       void readGrants(id);
     });
   });
+
+  // The story moves whenever a node says something new, not only between
+  // turns, so it is read again on what each node is doing as well.
+  const saying = $derived(run ? `${moved}/${run.nodes.map((one) => `${one.state}:${one.doing ?? ''}`).join('|')}/${run.attention.length}` : '');
+
+  $effect(() => {
+    void saying;
+
+    untrack(() => void readStory(id));
+  });
+
+  async function readStory(run: string) {
+    try {
+      told = { run, read: await teamApi.story(run) };
+    } catch {
+      told = null;
+    }
+  }
 
   const criteria = $derived(criteriaOf(outcomes ?? []));
 
@@ -396,6 +417,8 @@
         <p class="calm small fortask">For the task <code>{run.task}</code>. <HaloButton label="View plan" size="small" glyph="▤" cmd={lineFor('idea plan', [run.task, ...listWords(run.project)])} onpress={() => (planOpen = true)} /></p>
       {/if}
     </div>
+    <RunStory now={run.summary ?? toldHere?.now} story={toldHere?.story ?? []} totals={toldHere?.totals} />
+
     {#if planOpen && run.task}
       <PlanViewer id={run.task} where={listWords(run.project)} onclose={() => (planOpen = false)} />
     {/if}

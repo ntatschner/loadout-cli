@@ -70,7 +70,7 @@ public sealed class DashboardServer : IDisposable
     public const int DefaultPort = 47611;
 
     private static readonly string[] Reads =
-        ["events", "documents", "diff", "stream", "spent", "outcomes", "grants", "file", "outbox.zip"];
+        ["events", "documents", "diff", "stream", "spent", "outcomes", "grants", "story", "file", "outbox.zip"];
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -2775,6 +2775,19 @@ public sealed class DashboardServer : IDisposable
                 return;
             }
 
+            // The run told in sentences: the current round, or from ?since=.
+            // Its own address because it reads the whole journal.
+            if (rest.EndsWith("/story", StringComparison.Ordinal))
+            {
+                await WriteAsync(
+                    context,
+                    200,
+                    "application/json; charset=utf-8",
+                    JsonSerializer.Serialize(Story(rest[..^"/story".Length], request.QueryString["since"]), Json)).ConfigureAwait(false);
+
+                return;
+            }
+
             if (rest.EndsWith("/outcomes", StringComparison.Ordinal))
             {
                 await WriteAsync(
@@ -3284,6 +3297,26 @@ public sealed class DashboardServer : IDisposable
             .ToList();
     }
 
+    /// <summary>A run told in sentences, or nothing for a run that cannot be read.</summary>
+    /// <param name="runId">Which run.</param>
+    /// <param name="since">Where to start, as a time; blank or unreadable starts at the current round.</param>
+    private object Story(string runId, string? since)
+    {
+        if (!RunJournal.Names(runId) || Summary(runId) is not { } run || _journal.Read(runId) is not { Succeeded: true } events)
+        {
+            return new { headline = (string?)null, now = (string?)null, story = Array.Empty<string>(), totals = (string?)null };
+        }
+
+        var clock = DateTimeOffset.UtcNow;
+        var liveness = LivenessOf(run);
+        var from = DateTimeOffset.TryParse(since, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed)
+            ? parsed
+            : (DateTimeOffset?)null;
+        var told = RunNarrative.For(run, events.Value!, clock, liveness, RunAttention.For(run, clock, liveness), from);
+
+        return new { headline = told.Headline, now = told.Now, story = told.Story, totals = told.Totals };
+    }
+
     private object Grants(string runId)
     {
         // A name that is not a run's reads nothing, rather than a directory
@@ -3398,6 +3431,10 @@ public sealed class DashboardServer : IDisposable
             Liveness.Silent { Owner: { } holder } => new { pid = holder.ProcessId, machine = holder.Machine, startedAt = holder.StartedAt },
             _ => null,
         },
+
+        // What the run is doing now, in one sentence anybody can read: who,
+        // doing what, round, time, cost and when it was last heard from.
+        summary = RunNarrative.Now(run, DateTimeOffset.UtcNow, liveness, RunAttention.For(run, DateTimeOffset.UtcNow, liveness)),
 
         // Why it wants somebody, each saying what would clear it. Computed
         // fresh every read and never remembered, because a rail that only

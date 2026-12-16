@@ -1206,6 +1206,13 @@ there is one account of what happened rather than three that can disagree.
   Nothing there implements any of that — each button runs the command you would
   have typed, so there is one behaviour rather than two that drift.
 
+  A run's page opens with **Where it stands**: one line saying what the run is
+  doing now, its round, how long it has run, what it has cost and when it was
+  last heard from, then what has happened this round, a sentence each. The
+  sentences are built from the journal by fixed templates, with no model
+  involved, so they say the same thing every time they are read. The runs list
+  carries the same one line for each run.
+
   That sentence was true of the daemon and not of this command until 20
   September 2026. The page drew every one of those controls and `loadout dashboard`
   answered all of them with "this server only reads", which is worse than not

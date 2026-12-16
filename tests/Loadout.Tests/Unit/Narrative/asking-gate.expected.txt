@@ -1,0 +1,11 @@
+headline: 20261007-0900-gold: docs-crew on storefront, supervised: Rewrite the install page.
+now: docs-crew on storefront is waiting for you to answer one question · round 2 of 5 · 50m · $0.85 of $10.00 · last heard 20 min ago
+story:
+  Round 2 of 5
+  implementer/1 launched as role.implementer
+  implementer/1 was working: running the tests
+  implementer/1 stopped to ask: Bash dotnet test
+since 2026-10-07T09:20:00.0000000+00:00:
+  implementer/1 was working: running the tests
+  implementer/1 stopped to ask: Bash dotnet test
+totals: 2 rounds · 50m · $0.85 of $10.00 · 2 nodes
