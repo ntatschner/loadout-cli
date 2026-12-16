@@ -273,8 +273,17 @@ jobs:
           archive=$(find ../artifacts -maxdepth 1 \( -name 'loadout-*.zip' -o -name 'loadout-*.tar.gz' \) | head -1)
           if [ -z "$archive" ]; then echo "no archive to smoke test" >&2; exit 1; fi
 
+          # The Windows image's Git Bash stopped carrying unzip in December
+          # 2026, and 0.129.0's release failed here with exit 127. PowerShell's
+          # Expand-Archive is on every Windows runner.
           case "$archive" in
-            *.zip) unzip -q "$archive" ;;
+            *.zip)
+              if command -v unzip > /dev/null; then
+                unzip -q "$archive"
+              else
+                pwsh -NoProfile -Command "Expand-Archive -LiteralPath '$archive' -DestinationPath ."
+              fi
+              ;;
             *) tar -xzf "$archive" ;;
           esac
 
