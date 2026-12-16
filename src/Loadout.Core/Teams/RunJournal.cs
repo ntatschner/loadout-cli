@@ -1682,6 +1682,12 @@ public sealed class RunJournal : IRunJournal
                     ? $": {string.Join(", ", waiting)}"
                     : string.Empty),
             "gate.refused" => "the merge gate was not satisfied",
+            // The delivery gate asks to push, not to merge, and saying merge
+            // told somebody watching that their checkout was about to move.
+            "gate.opened" when entry.Text("gate") == "deliver"
+                => $"asked to push {entry.Text("branch")} and open a draft pull request",
+            "gate.decided" when entry.Text("gate") == "deliver"
+                => $"push {(entry.Yes("allowed") ? "allowed" : "refused")}",
             "gate.opened" => $"merge gate open for {entry.Text("branch")}",
             "gate.decided" => $"merge {(entry.Yes("allowed") ? "allowed" : "refused")}",
             "delivery.ready" => $"handed over on {entry.Text("branch")}",
