@@ -38,6 +38,7 @@ internal sealed class OpenRunStep
     private readonly Core.Projects.IProjectService? _projects;
     private readonly NodeSessions _sessions;
     private readonly DeclareStep _declare;
+    private readonly IInstalledSdks? _sdks;
 
     public OpenRunStep(
         IPlatformPaths paths,
@@ -45,7 +46,8 @@ internal sealed class OpenRunStep
         IChildLifetime? lifetime,
         Core.Projects.IProjectService? projects,
         NodeSessions sessions,
-        DeclareStep declare)
+        DeclareStep declare,
+        IInstalledSdks? sdks = null)
     {
         _paths = paths;
         _time = time;
@@ -53,6 +55,7 @@ internal sealed class OpenRunStep
         _projects = projects;
         _sessions = sessions;
         _declare = declare;
+        _sdks = sdks;
     }
 
     /// <summary>
@@ -195,6 +198,23 @@ internal sealed class OpenRunStep
                 $"{broken.Count} file(s) in this team's directory are not readable as a remedy "
                 + $"({string.Join(", ", broken)}). Nothing will offer them and nothing can run "
                 + "them, and something wrote them meaning to register a fix.");
+        }
+
+        // Before anything is made or anyone started. A repository pinning an
+        // SDK this machine lacks is a run whose every node fails to build,
+        // then restores with the SDK it has and rewrites the lock files. A
+        // dry run says so and goes on describing.
+        if (_sdks is not null
+            && await PathAsync(request, ct).ConfigureAwait(false) is { } repository
+            && _sdks.Versions() is { } installed
+            && PinnedSdk.Refusal(repository, installed) is { } missing)
+        {
+            if (!request.DryRun)
+            {
+                return (OperationResult<TeamRunOutcome>.Fail(missing, ExitCode.ConfigurationInvalid), null);
+            }
+
+            warnings.Add(missing);
         }
 
         var leadNode = team.Nodes[team.Lead];

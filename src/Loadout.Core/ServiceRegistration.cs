@@ -190,6 +190,8 @@ public static class ServiceRegistration
             new Teams.TeamCatalogue(ct => Packs.PackDirectories.ApprovedAsync(
                 provider.GetRequiredService<Packs.IPackService>(), "teams", ct)));
         services.AddSingleton<Teams.TeamBin>();
+        services.AddSingleton<Teams.IInstalledSdks>(provider => new Teams.InstalledSdks(
+            provider.GetRequiredService<Loadout.Platform.Abstractions.IExecutableResolver>()));
         services.AddSingleton<Sessions.LaunchSheet>();
         services.AddSingleton<Teams.IRunJournal, Teams.RunJournal>();
         services.AddSingleton<Teams.IRunOwnership>(provider => new Teams.FileRunOwnership(

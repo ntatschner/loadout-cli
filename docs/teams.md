@@ -67,6 +67,12 @@ You can run with no money cap, but you have to say so: `none` wherever a budget
 goes (see below). A missing figure is somebody forgetting one; `none` is
 somebody choosing it, and only the second gets past the refusal.
 
+A run is also refused before it starts anything when the repository pins a .NET
+SDK in `global.json` that this machine does not have, naming the version and
+what is installed. Its nodes would otherwise find out by failing to build, then
+restore with whatever SDK there is and leave every lock file changed. A dry run
+says so and carries on describing.
+
 **Nodes that may run together do.** A node says how many instances may run at
 once, and whether each gets its own git worktree. Briefing stays sequential,
 because you cannot answer two gates at once, and so does starting, because two
@@ -227,15 +233,20 @@ edit it. So it may ask for things and it may never grant them.
 - **A role starts from its mode's defaults** and lists only how it differs.
   Every mode may read the tree and its history, and none may push, rebase,
   reset, amend or delete a branch or tag. `investigate`, `implement` and
-  `review` may also build and test, with dotnet, npm, cargo, go or pytest.
-  `implement` may edit, `advise` may write a new document, and `review` and
-  `coordinate` change nothing. A role whose deliverable is a commit may commit.
-  A role's own `allowed` and `denied` beat its mode's in either direction, and
-  `defaults: false` under `tools` turns the defaults off. The roles that guard
-  the tool catalogue and the remedies do that, because a shell command is not
-  held to the directories a node is given. Every role used to carry a copy of
-  the whole list, and the copies drifted: four roles could not run the tests
-  their own checks look for.
+  `review` may also build and test, with dotnet, npm, cargo, go or pytest, and
+  fetch the base branch. Every mode may look things up with `loadout task show`,
+  `loadout memory show` and `find`, `loadout docs find` and `loadout
+  instructions`. `implement` may edit, and change its tree from the shell:
+  `mkdir`, `touch`, `cp`, `mv`, `rm`, `git apply`, `git restore`, `git checkout
+  --`, `git mv` and `git rm`. Ten runs in a row had implementers refused `git
+  apply`, `git restore` or `mkdir`; each stopped at the first refusal, as it is
+  told to, and one run in ten merged anything. `advise` may write a new
+  document, and `review` and `coordinate` change nothing. A role whose
+  deliverable is a commit may commit. A role's own `allowed` and `denied` beat
+  its mode's in either direction, and `defaults: false` under `tools` turns the
+  defaults off. The roles that guard the tool catalogue and the remedies do
+  that. Every role used to carry a copy of the whole list, and the copies
+  drifted: four roles could not run the tests their own checks look for.
 - **No node can start a subagent.** Work a node wants done is asked for in its
   report, so that it gets a node, a branch, a review and a line in the journal.
   Claude Code starts a subagent without asking, so being left off a role's
@@ -252,6 +263,16 @@ edit it. So it may ask for things and it may never grant them.
   in their working tree. A node is not given a bare `Write` or `Edit` rule of
   its own, because the agent would then approve a write anywhere without
   asking; an implementer still has edits in its own tree accepted.
+- **A shell command that writes by its arguments is held the same way.**
+  `cp`, `mv`, `mkdir`, `rm`, `git apply` and the rest are never handed to the
+  agent to run unasked, so every call comes to the gate, which reads where it
+  writes. It may write inside Loadout's worktrees directory, where every node's
+  tree is, the team's own directory and the temporary directory, and never the
+  catalogue. A `cd` to a full path is followed; after one that cannot be
+  followed, such as `cd ~`, a relative path is refused. Git Bash's `/c/...`
+  and `/tmp` are read as the Windows paths they are. Before this, the
+  implementer was allowed `cp`, the agent ran it without asking, and `cp x
+  <state>/tools/verified/` got past the catalogue guard.
 - **A shell command is judged part by part.** `cd tree && dotnet test | tail -5`
   runs if every part is one the role allows, and is refused, naming the part, if
   any one is not — so an allowed first word no longer carries whatever follows
@@ -978,8 +999,9 @@ reason the remediator is the only role with an interpreter.
 ### Who can run one
 
 Exactly one role: **`role.remediator`**. Every other role in the library may run
-git, `dotnet build` and `dotnet test`, and commands that only read — `ls`,
-`cat`, `grep` and the like — and no interpreter, so it cannot execute a script at all — which
+git, `dotnet build` and `dotnet test`, commands that only read — `ls`,
+`cat`, `grep` and the like — and, when it implements, the file commands above,
+and no interpreter, so it cannot execute a script at all — which
 means that until this role existed the whole harness gated something nothing
 could attempt.
 
