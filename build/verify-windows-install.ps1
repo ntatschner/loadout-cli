@@ -411,10 +411,20 @@ if (-not $PreviousVersion -and $Repository) {
 
     $listed = Get-Content (Join-Path $logs 'previous-release.out') -Raw -ErrorAction SilentlyContinue
 
+    # The highest release below this one, not the first listed. Listed first is
+    # the newest published, and for a release re-run after a newer one that is
+    # higher than this: 0.130.0's check on 16 Dec 2026 "upgraded" from 0.131.0,
+    # which the installer refuses as a downgrade, and failed with 1603.
     if ($listed) {
-        $PreviousVersion = ($listed | ConvertFrom-Json |
-            Where-Object { $_.tagName -ne $CurrentTag } |
-            Select-Object -First 1).tagName -replace '^v', ''
+        # With no tag named, any release is older than what is being checked.
+        $current = if ($CurrentTag) { [version]($CurrentTag -replace '^v', '') }
+                   else { [version]::new([int]::MaxValue, 0) }
+
+        $PreviousVersion = $listed | ConvertFrom-Json |
+            ForEach-Object { $_.tagName -replace '^v', '' } |
+            Where-Object { $_ -match '^\d+\.\d+\.\d+$' -and [version]$_ -lt $current } |
+            Sort-Object { [version]$_ } -Descending |
+            Select-Object -First 1
     }
 
     if ($PreviousVersion) {
