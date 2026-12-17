@@ -1494,7 +1494,7 @@ public sealed class DashboardServerTests : IAsyncLifetime
         {
             asked = asking;
 
-            return Task.FromResult(OperationResult.Ok());
+            return Task.FromResult(OperationResult<string>.Ok("20261210-2200-f54e"));
         };
 
         _server.Owns = true;
@@ -2372,7 +2372,7 @@ public sealed class DashboardServerTests : IAsyncLifetime
         {
             asked = request;
 
-            return Task.FromResult(OperationResult.Ok());
+            return Task.FromResult(OperationResult<string>.Ok("20261210-2200-f54e"));
         };
 
         var answer = await StartAsync(
@@ -2390,10 +2390,32 @@ public sealed class DashboardServerTests : IAsyncLifetime
         asked.Budget.Should().Be("none");
     }
 
+    /// <summary>
+    /// The page is told which run it started, so it can link to it before the
+    /// run has written anything. The job that will follow a start is not made
+    /// yet, so its id is there and null.
+    /// </summary>
+    [Fact]
+    public async Task Starting_a_team_answers_with_the_run_s_id_and_its_job()
+    {
+        _server.Begin = (_, _) => Task.FromResult(OperationResult<string>.Ok("20261210-2200-f54e"));
+
+        var answer = await StartAsync("""{"team":"docs-crew","goal":"go"}""");
+
+        answer.StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+        using var body = JsonDocument.Parse(await answer.Content.ReadAsStringAsync());
+
+        body.RootElement.GetProperty("started").GetBoolean().Should().BeTrue();
+        body.RootElement.GetProperty("runId").GetString().Should().Be("20261210-2200-f54e");
+        body.RootElement.GetProperty("jobId").ValueKind.Should().Be(JsonValueKind.Null);
+        body.RootElement.GetProperty("error").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
     [Fact]
     public async Task Starting_a_team_needs_the_token()
     {
-        _server.Begin = (_, _) => Task.FromResult(OperationResult.Ok());
+        _server.Begin = (_, _) => Task.FromResult(OperationResult<string>.Ok("20261210-2200-f54e"));
 
         (await StartAsync("""{"team":"docs-crew","goal":"go"}""", withToken: false))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
@@ -2404,7 +2426,7 @@ public sealed class DashboardServerTests : IAsyncLifetime
     {
         // A link somebody could be sent, or a page could prefetch, must not
         // start something that spends money.
-        _server.Begin = (_, _) => Task.FromResult(OperationResult.Ok());
+        _server.Begin = (_, _) => Task.FromResult(OperationResult<string>.Ok("20261210-2200-f54e"));
 
         (await GetAsync("/api/start")).StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
     }
@@ -2418,7 +2440,7 @@ public sealed class DashboardServerTests : IAsyncLifetime
         {
             typed = true;
 
-            return Task.FromResult(OperationResult.Ok());
+            return Task.FromResult(OperationResult<string>.Ok("20261210-2200-f54e"));
         };
 
         (await StartAsync("""{"team":"docs-crew","goal":"   "}""")).StatusCode
@@ -2433,7 +2455,7 @@ public sealed class DashboardServerTests : IAsyncLifetime
         // Nothing here knows what a team is. Whether that one exists is the
         // command line's question, and its answer is the useful one.
         _server.Begin = (_, _) => Task.FromResult(
-            OperationResult.Fail("There is no team called 'docs-crew'. Run: loadout team list"));
+            OperationResult<string>.Fail("There is no team called 'docs-crew'. Run: loadout team list"));
 
         var answer = await StartAsync("""{"team":"docs-crew","goal":"go"}""");
 

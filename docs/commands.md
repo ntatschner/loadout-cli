@@ -141,6 +141,7 @@
 | `loadout team run <team> "<goal>" --done-when` | Say what the run is judged on, one per use. The lead must report a verdict and evidence for every one |
 | `loadout team run <team> "<goal>" --no-project-done-when` | Hold this run to none of the project's standing done-when (`teams: done_when:` in its `project.yaml`), or leave out one with `--drop-project-done-when`. The journal records what was left out |
 | `loadout team run <team> "<goal>" --task <id> --despite-requires` | Start a run for a task that requires one not yet done. Without it you're asked first, naming what it waits for, and with nobody there to ask it refuses; `loadout config set requires-guard off` stops holding such tasks at all |
+| `loadout team run <team> "<goal>" --run-id <id>` | Give the run its id, as `yyyyMMdd-HHmm-xxxx`, instead of having one made. The daemon passes it so the page that started the run can link to it at once; an id that names an existing run is refused with exit code 2 |
 | `loadout team run <team> "<goal>" --usd` | What this run may spend in all, over the team's own budget: a figure, or `none` for no cap |
 | `loadout team capabilities` | The machinery a team's declarations can ask for, and what each one needs |
 | `loadout team runs\|status\|log` | What the runs did: where each node got to, and everything one wrote down |

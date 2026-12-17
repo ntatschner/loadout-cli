@@ -689,7 +689,14 @@ internal static partial class DashboardActions
     [System.Text.RegularExpressions.GeneratedRegex(@"^\s*(?:[-*\u2022]|\d+[.)])\s+")]
     private static partial System.Text.RegularExpressions.Regex ListMarker();
 
-    internal static async Task<OperationResult> BeganAsync(
+    /// <summary>
+    /// The id a run started from the page is given: the form a run makes for
+    /// itself, chosen here so the page can be told it before the run exists.
+    /// </summary>
+    internal static string ChooseRunId(TimeProvider time) =>
+        $"{time.GetUtcNow():yyyyMMdd-HHmm}-{Guid.NewGuid().ToString("N")[..4]}";
+
+    internal static async Task<OperationResult<string>> BeganAsync(
         ICommandCatalogue commands,
         TimeProvider time,
         StartRequest asking,
@@ -698,6 +705,7 @@ internal static partial class DashboardActions
     {
         ArgumentNullException.ThrowIfNull(asking);
         ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(time);
 
         // Refused here, in the words the command would use, because the page
         // cannot see the command's words: only its exit code comes back. A
@@ -707,10 +715,15 @@ internal static partial class DashboardActions
             && !Loadout.Models.Teams.TeamDuration.IsNever(after)
             && Loadout.Models.Teams.TeamDuration.Parse(after) is null)
         {
-            return OperationResult.Fail(Loadout.Models.Teams.TeamDuration.Refusal(after), ExitCode.InvalidArguments);
+            return OperationResult<string>.Fail(Loadout.Models.Teams.TeamDuration.Refusal(after), ExitCode.InvalidArguments);
         }
 
+        // Chosen here rather than by the run, so the page that asked can be
+        // told which run it started without waiting for the run to say.
+        var runId = ChooseRunId(time);
         var arguments = Starting(asking);
+        arguments.Add("--run-id");
+        arguments.Add(runId);
 
         output.WriteLine(
             $"[dim]{time.GetUtcNow().ToLocalTime():HH:mm}[/] from the dashboard: "
@@ -726,14 +739,14 @@ internal static partial class DashboardActions
         {
             // A whole run inside four seconds. Unusual and not wrong: a team
             // whose goal was already met ends this fast.
-            return OperationResult.Ok();
+            return OperationResult<string>.Ok(runId);
         }
 
         // Written here rather than relayed, because what crosses back from the
         // command is an exit code and the words went to the console. Each one
         // names what to do next: a page that says only "that failed" sends
         // somebody to a terminal, which is where they were before.
-        return OperationResult.Fail(
+        return OperationResult<string>.Fail(
             (ExitCode)exit switch
             {
                 ExitCode.ProjectNotFound =>

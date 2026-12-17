@@ -1532,12 +1532,12 @@ public sealed class TeamDaemonCommand : AsyncCommand<TeamDaemonCommand.Settings>
     /// <c>dashboard</c> draws the same form and answered it with "this
     /// server does not start runs".
     /// </remarks>
-    internal Task<OperationResult> BeganAsync(
+    internal Task<OperationResult<string>> BeganAsync(
         StartRequest asking,
         CommandOutput output,
         CancellationToken ct) =>
         Holding() is { } held
-            ? Task.FromResult(OperationResult.Fail(held, ExitCode.PolicyViolation))
+            ? Task.FromResult(OperationResult<string>.Fail(held, ExitCode.PolicyViolation))
             : DashboardActions.BeganAsync(_commands, _time, asking, output, ct);
 
     /// <summary>
