@@ -175,6 +175,53 @@ public sealed class DashboardActionsTests
     }
 
     [Fact]
+    public void Allowing_mid_run_passes_what_to_allow_joined_and_a_role_only_where_one_was_chosen()
+    {
+        Typed(new RunAction(Run, "grant-allow", Rule: "git apply"))
+            .Should().Be($"team grants allow {Run} --allow=git apply");
+        Typed(new RunAction(Run, "grant-allow", Rule: "WebFetch", Role: "role.implementer"))
+            .Should().Be($"team grants allow {Run} --allow=WebFetch --role=role.implementer");
+    }
+
+    [Fact]
+    public async Task Allowing_nothing_is_refused_before_anything_runs()
+    {
+        var commands = new Refusing(ExitCode.Success);
+
+        var refused = await DashboardActions.RanAsync(
+            commands, TimeProvider.System, new RunAction(Run, "grant-allow", Rule: " "), Quiet(), CancellationToken.None);
+
+        refused.Failed.Should().BeTrue();
+        commands.Ran.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Changing_the_autonomy_passes_it_and_the_page_s_field_is_read_by_name()
+    {
+        Typed(new RunAction(Run, "autonomy", Autonomy: "autonomous"))
+            .Should().Be($"team autonomy {Run} --to autonomous");
+
+        using var body = System.Text.Json.JsonDocument.Parse("""{"autonomy":"supervised"}""");
+
+        DashboardServer.ActionFrom(Run, "autonomy", body.RootElement).Autonomy.Should().Be("supervised");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("reckless")]
+    public async Task An_autonomy_that_is_not_one_is_refused_before_anything_runs(string? autonomy)
+    {
+        var commands = new Refusing(ExitCode.Success);
+
+        var refused = await DashboardActions.RanAsync(
+            commands, TimeProvider.System, new RunAction(Run, "autonomy", Autonomy: autonomy), Quiet(), CancellationToken.None);
+
+        refused.Failed.Should().BeTrue();
+        refused.Error.Should().Contain("manual, supervised or autonomous");
+        commands.Ran.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_refused_revoke_says_it_was_already_taken_back()
     {
         var refused = await DashboardActions.RanAsync(

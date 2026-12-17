@@ -8,21 +8,29 @@ namespace Loadout.Agents.Teams.Steps;
 /// </summary>
 internal sealed class RunContext
 {
-    public RunContext(bool asking, string? onTimeout, List<string> warnings)
+    public RunContext(bool watched, string? onTimeout, List<string> warnings)
     {
-        Asking = asking;
+        Watched = watched;
         OnTimeout = onTimeout;
         Warnings = warnings;
     }
+
+    /// <summary>
+    /// Whether anybody could be asked anything: false for a run down a pipe,
+    /// whatever its autonomy says.
+    /// </summary>
+    public bool Watched { get; }
 
     /// <summary>
     /// Whether this run may put a node's unmatched call to the person.
     /// </summary>
     /// <remarks>
     /// Read when each node's policy is written. A fact about the run rather
-    /// than about any one node.
+    /// than about any one node, and one that follows the autonomy: a run made
+    /// autonomous while it is going stops asking, and one made supervised
+    /// starts, where somebody is watching.
     /// </remarks>
-    public bool Asking { get; }
+    public bool Asking => Watched && Autonomy != "autonomous";
 
     /// <summary>What a timed question does when nobody answers, for this run.</summary>
     public string? OnTimeout { get; }
@@ -117,8 +125,11 @@ internal sealed class RunContext
     /// <summary>Whoever is watching, through one voice.</summary>
     public required ITeamConsole Console { get; init; }
 
-    /// <summary>manual, supervised or autonomous.</summary>
-    public required string Autonomy { get; init; }
+    /// <summary>
+    /// manual, supervised or autonomous: what the run was started as, until
+    /// somebody changes it while it is going.
+    /// </summary>
+    public required string Autonomy { get; set; }
 
     /// <summary>The run's own id.</summary>
     public required string RunId { get; init; }

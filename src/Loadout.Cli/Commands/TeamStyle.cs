@@ -112,7 +112,7 @@ internal static class TeamStyle
         // Somebody ended it because its driver had gone: dealt with, but not
         // a run that finished on its own, so it should not read as one.
         "run.finished" when Abandoned(entry) => "yellow",
-        "run.started" or "run.finished" or "round.started" or "run.budget" => "bold",
+        "run.started" or "run.finished" or "round.started" or "run.budget" or "run.autonomy" => "bold",
         "node.asked" => "yellow",
         "node.answered" or "permission.asked" => entry.Yes("allowed") ? "green" : "red",
         "node.failed" or "report.unreadable" or "request.refused" or "node.stuck" or "run.stalled" => "red",

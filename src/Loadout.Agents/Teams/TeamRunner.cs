@@ -738,7 +738,7 @@ public sealed partial class TeamRunner : ITeamRunner
         // therefore decided that nobody was watching, and a held remedy was
         // refused instead of put to the person sitting in front of the
         // dashboard.
-        var run = new RunContext(autonomy != "autonomous" && console.CanAsk, request.OnTimeout, warnings)
+        var run = new RunContext(console.CanAsk, request.OnTimeout, warnings)
         {
             Request = request,
             Team = team,
@@ -775,8 +775,12 @@ public sealed partial class TeamRunner : ITeamRunner
         // narrower would be four watchers with four chances to miss one. It
         // stops however the run leaves, including the six places that return
         // early.
+        //
+        // Wherever somebody could be asked, not only where the run starts
+        // out asking: an autonomous run made supervised while it is going
+        // has questions to carry from then on, and nothing else would.
         await using var watching = Watching.Start(
-            run.Asking, token => _watchAsks.RunAsync(run, journal, directory, console, token), ct);
+            run.Watched, token => _watchAsks.RunAsync(run, journal, directory, console, token), ct);
 
         if (await _open.RunAsync(run, journal, fromTeam, ct).ConfigureAwait(false) is { } ended)
         {
