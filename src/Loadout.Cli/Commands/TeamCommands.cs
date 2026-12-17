@@ -1695,7 +1695,8 @@ public sealed class TeamRunCommand : AsyncCommand<TeamRunCommand.Settings>
         TeamCeiling.Decision ceiling,
         Loadout.Models.Configuration.MachineConfig? machine,
         Loadout.Models.Projects.ProjectTeams? projectTeams,
-        IReadOnlyList<string>? taskDoneWhen = null)
+        IReadOnlyList<string>? taskDoneWhen = null,
+        string? goal = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(ceiling);
@@ -1705,7 +1706,7 @@ public sealed class TeamRunCommand : AsyncCommand<TeamRunCommand.Settings>
             projectHandle,
             team,
             specialists,
-            settings.Goal,
+            goal ?? settings.Goal,
             autonomy,
             settings.DryRun,
             settings.Agent,
@@ -1956,6 +1957,7 @@ public sealed class TeamRunCommand : AsyncCommand<TeamRunCommand.Settings>
         }
 
         IReadOnlyList<string>? taskDoneWhen = null;
+        string? taskGoal = null;
 
         if (settings.Task is { Length: > 0 } forTask)
         {
@@ -1995,7 +1997,13 @@ public sealed class TeamRunCommand : AsyncCommand<TeamRunCommand.Settings>
                 }
             }
 
-            taskDoneWhen = Loadout.Core.Tasks.TaskRuns.Find(forTask, listed.Value!)?.DoneWhen;
+            // The task's open follow-ups come with it, in the goal and in what
+            // the run is held to, so one run can finish what an idea left.
+            if (Loadout.Core.Tasks.TaskRuns.Find(forTask, listed.Value!) is { } found)
+            {
+                taskDoneWhen = Loadout.Core.Tasks.TaskRuns.DoneWhen(found, listed.Value!);
+                taskGoal = Loadout.Core.Tasks.TaskRuns.WithFollowUps(settings.Goal, found, listed.Value!);
+            }
 
             // The same guard a team queue keeps, asked rather than enforced
             // when a person is starting it: they may have decided.
@@ -2039,7 +2047,7 @@ public sealed class TeamRunCommand : AsyncCommand<TeamRunCommand.Settings>
 
         var request = Requesting(
             project.Entry.Slug, team, specialists, settings, autonomy, ceiling, machine.Value, manifest.Value?.Teams,
-            taskDoneWhen);
+            taskDoneWhen, taskGoal);
 
         if (request.Standing is { } standing && (standing.Applied.Count > 0 || standing.Dropped.Count > 0))
         {

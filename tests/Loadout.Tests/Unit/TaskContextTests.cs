@@ -185,6 +185,46 @@ public sealed class TaskContextTests : IDisposable
     }
 
     [Fact]
+    public async Task A_session_started_for_an_idea_s_task_is_told_its_follow_ups_too()
+    {
+        var parent = Task("explain-toggle", TaskState.Done, "Make Explain fold again");
+        var left = Task("check-other-explain", TaskState.Open, "Check the other Explain control", "Settings has one too.");
+        left.Source = new TaskSource { Kind = TaskSourceKind.Idea, Id = "explain-toggle" };
+        var finished = Task("explain-docs", TaskState.Done, "Document the toggle");
+        finished.Source = new TaskSource { Kind = TaskSourceKind.Idea, Id = "explain-toggle" };
+
+        var text = await CompileAsync(
+            tasks: true, new StubTasks([parent, left, finished, Task("other-work", TaskState.Doing, "Something else")]),
+            taskId: "explain-toggle");
+
+        var own = text.IndexOf("## This session's task", StringComparison.Ordinal);
+        var rest = text.IndexOf("## Open tasks", StringComparison.Ordinal);
+
+        text[own..rest].Should().Contain("this session is for them too")
+            .And.Contain("check-other-explain").And.Contain("Settings has one too.")
+            .And.NotContain("explain-docs", "a finished one is not work to do");
+
+        text[rest..].Should().NotContain("check-other-explain", "it is said once, with its parent");
+    }
+
+    [Fact]
+    public async Task The_open_list_puts_a_follow_up_under_its_parent()
+    {
+        var parent = Task("explain-toggle", TaskState.Open, "Make Explain fold again");
+        var left = Task("check-other-explain", TaskState.Open, "Check the other Explain control");
+        left.Source = new TaskSource { Kind = TaskSourceKind.Idea, Id = "explain-toggle" };
+
+        var text = await CompileAsync(
+            tasks: true, new StubTasks([left, Task("other-work", TaskState.Doing, "Something else"), parent]));
+
+        var list = text[text.IndexOf("## Open tasks", StringComparison.Ordinal)..];
+
+        list.Should().Contain("- **explain-toggle**").And.Contain("\n  - **check-other-explain**");
+        list.IndexOf("check-other-explain", StringComparison.Ordinal)
+            .Should().BeGreaterThan(list.IndexOf("explain-toggle", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task The_task_a_session_was_started_for_comes_first_and_only_once()
     {
         var service = new StubTasks([

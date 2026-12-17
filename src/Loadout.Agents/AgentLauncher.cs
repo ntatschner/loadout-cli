@@ -1143,17 +1143,35 @@ public sealed class AgentLauncher : IAgentLauncher
             ? listed.Value!.FirstOrDefault(t => string.Equals(t.Id, taskId, StringComparison.OrdinalIgnoreCase))
             : null;
 
-        if (task is not { State: Models.Tasks.TaskState.Open or Models.Tasks.TaskState.Blocked })
+        if (task is null)
         {
             return null;
         }
 
-        var moved = await _tasks.DeclareAsync(slug, task.Id, Models.Tasks.TaskState.Doing, Environment.UserName, ct: ct)
-            .ConfigureAwait(false);
+        // The task and the follow-ups its idea left, which the session is
+        // told it is for as well: each one waiting moves, and one already
+        // doing or finished keeps its state.
+        var waiting = new[] { task }
+            .Concat(Core.Tasks.TaskFollowUps.Open(task, listed.Value!))
+            .Where(one => one.State is Models.Tasks.TaskState.Open or Models.Tasks.TaskState.Blocked)
+            .ToList();
 
-        return moved.Succeeded
+        var unmoved = new List<string>();
+
+        foreach (var one in waiting)
+        {
+            var moved = await _tasks.DeclareAsync(slug, one.Id, Models.Tasks.TaskState.Doing, Environment.UserName, ct: ct)
+                .ConfigureAwait(false);
+
+            if (moved.Failed)
+            {
+                unmoved.Add($"'{one.Id}' ({moved.Error})");
+            }
+        }
+
+        return unmoved.Count == 0
             ? null
-            : $"The session started, but '{task.Id}' was not moved to doing: {moved.Error}";
+            : $"The session started, but these were not moved to doing: {string.Join(", ", unmoved)}";
     }
 
     /// <summary>

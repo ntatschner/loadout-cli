@@ -673,6 +673,12 @@ accepted, but a team queue won't take the task until it has some.
 
 ![An idea's plan in Studio: each layer's options side by side with what is for and against them, the chosen one marked, and under each option and layer the command that Choose this, Keep it and Drop it run.](../images/studio-ideas-plan.png)
 
+Each addition you marked for later becomes a follow-up of the idea's task.
+On the task board it sits under that task, which says how many are still open.
+A follow-up whose task is in another column says which task it follows. Pick
+the task for a team, even once it's done, and the run takes its open follow-ups
+with it.
+
 An idea moved from another list says where from. One that became a task on
 another project, by accepting it or moving it later, is listed under **Became
 tasks elsewhere** with a link to it, so an accepted idea doesn't just vanish

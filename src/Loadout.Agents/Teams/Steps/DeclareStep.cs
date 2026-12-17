@@ -59,8 +59,25 @@ internal sealed class DeclareStep
 
         if (task is { Length: > 0 })
         {
-            await _tasks.DeclareAsync(slug, task, state, $"team {team.Name}, run {runId}", ct: ct)
-                .ConfigureAwait(false);
+            var by = $"team {team.Name}, run {runId}";
+            var listed = await _tasks.ListAsync(slug, ct).ConfigureAwait(false);
+            var parent = listed.Succeeded ? TaskRuns.Find(task, listed.Value!) : null;
+
+            // An idea's own task already done stays done: a run started on it
+            // is for what it left for later, and moving it back to doing, or
+            // to blocked at the end, would say the finished part was not.
+            if (parent is not { State: TaskState.Done })
+            {
+                await _tasks.DeclareAsync(slug, task, state, by, ct: ct).ConfigureAwait(false);
+            }
+
+            // The follow-ups the run took on move with it. Read again each
+            // time rather than remembered, so one finished by hand meanwhile
+            // is left as it is.
+            foreach (var followUp in parent is null ? [] : TaskFollowUps.Open(parent, listed.Value!))
+            {
+                await _tasks.DeclareAsync(slug, followUp.Id, state, by, ct: ct).ConfigureAwait(false);
+            }
 
             return;
         }

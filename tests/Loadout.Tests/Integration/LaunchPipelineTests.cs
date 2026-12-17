@@ -315,6 +315,37 @@ public sealed class LaunchPipelineTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_session_started_on_an_idea_s_task_puts_its_open_follow_ups_under_way_too()
+    {
+        // Told in its context that it is for them too, so they move with it.
+        await _tasks.DeclareAsync(ProjectSlug, "explain-toggle", Loadout.Models.Tasks.TaskState.Done, "nigel", title: "Fold Explain");
+
+        foreach (var (id, state) in new[]
+        {
+            ("check-other-explain", Loadout.Models.Tasks.TaskState.Open),
+            ("explain-in-tui", Loadout.Models.Tasks.TaskState.Blocked),
+            ("explain-docs", Loadout.Models.Tasks.TaskState.Done),
+        })
+        {
+            await _tasks.DeclareAsync(
+                ProjectSlug, id, state, "nigel", title: id,
+                source: new Loadout.Models.Tasks.TaskSource { Kind = Loadout.Models.Tasks.TaskSourceKind.Idea, Id = "explain-toggle" });
+        }
+
+        var result = await _launcher.LaunchAsync(
+            new LaunchRequest(ProjectSlug, "probe", Offline: true, TaskId: "explain-toggle"));
+
+        result.Succeeded.Should().BeTrue(result.Error);
+
+        var after = (await _tasks.ListAsync(ProjectSlug)).Value!.ToDictionary(t => t.Id, t => t.State);
+
+        after["explain-toggle"].Should().Be(Loadout.Models.Tasks.TaskState.Done, "a finished task keeps its state");
+        after["check-other-explain"].Should().Be(Loadout.Models.Tasks.TaskState.Doing);
+        after["explain-in-tui"].Should().Be(Loadout.Models.Tasks.TaskState.Doing);
+        after["explain-docs"].Should().Be(Loadout.Models.Tasks.TaskState.Done);
+    }
+
+    [Fact]
     public async Task A_dry_run_or_a_refused_launch_moves_nothing()
     {
         await _tasks.DeclareAsync(ProjectSlug, "ship-it", Loadout.Models.Tasks.TaskState.Open, "nigel", title: "Ship the thing");

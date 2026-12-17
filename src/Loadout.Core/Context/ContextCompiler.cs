@@ -494,6 +494,37 @@ internal sealed class ContextCompiler : IContextCompiler
             }
         }
 
+        // What the idea left for later comes with it, so one session can
+        // finish the lot. Titles and notes only: each has its own full
+        // description a command away, and there can be several.
+        if (Tasks.TaskFollowUps.Open(task, listed.Value!) is { Count: > 0 } followUps)
+        {
+            section.AppendLine();
+            section.AppendLine(
+                "It left these for later, and this session is for them too. Move each one on as it is done:");
+            section.AppendLine();
+
+            foreach (var followUp in followUps)
+            {
+                section.AppendLine(
+                    $"- **{followUp.Id}** ({followUp.State.ToString().ToLowerInvariant()}) — "
+                    + $"{(followUp.Title.Length > 0 ? followUp.Title : followUp.Id)}");
+
+                if (followUp.Note is { Length: > 0 } followUpNote)
+                {
+                    foreach (var line in followUpNote.Split('\n'))
+                    {
+                        section.AppendLine($"  {line.TrimEnd()}");
+                    }
+                }
+
+                if (followUp.Detail.Length > 0)
+                {
+                    section.AppendLine($"  The full description: `loadout task show {followUp.Id}`.");
+                }
+            }
+        }
+
         builder.AppendLine();
         builder.AppendLine("## This session's task");
         builder.AppendLine();
@@ -552,6 +583,8 @@ internal sealed class ContextCompiler : IContextCompiler
             .Where(t => t.Kind == TaskKind.Task)
             .Where(t => t.State is TaskState.Open or TaskState.Doing or TaskState.Blocked)
             .Where(t => !string.Equals(t.Id, linked, StringComparison.Ordinal))
+            .Where(t => linked is null
+                || !string.Equals(Tasks.TaskFollowUps.ParentOf(t, listed.Value!), linked, StringComparison.OrdinalIgnoreCase))
             .OrderBy(t => t.State)
             .ToList();
 
@@ -572,14 +605,17 @@ internal sealed class ContextCompiler : IContextCompiler
             + "updates is worse than none, because it is believed.");
         section.AppendLine();
 
-        foreach (var task in open)
+        // Each follow-up under the task its idea became, where that is on
+        // this list too, so the work an idea left reads as one piece.
+        foreach (var (task, depth) in Tasks.TaskFollowUps.Nested(open))
         {
             var title = task.Title.Length > 0 ? task.Title : task.Id;
+            var indent = new string(' ', depth * 2);
 
             section.AppendLine(
-                $"- **{task.Id}** ({task.State.ToString().ToLowerInvariant()}) — {title}");
+                $"{indent}- **{task.Id}** ({task.State.ToString().ToLowerInvariant()}) — {title}");
             section.AppendLine(
-                $"  {task.DeclaredBy}, {task.DeclaredUtc:yyyy-MM-dd}");
+                $"{indent}  {task.DeclaredBy}, {task.DeclaredUtc:yyyy-MM-dd}");
 
             // The note, which is where the work actually is. Leaving it out
             // put a heading and a one-line title in front of the session and
@@ -590,7 +626,7 @@ internal sealed class ContextCompiler : IContextCompiler
             {
                 foreach (var line in note.Split('\n'))
                 {
-                    section.AppendLine($"  {line.TrimEnd()}");
+                    section.AppendLine($"{indent}  {line.TrimEnd()}");
                 }
             }
 
@@ -600,7 +636,7 @@ internal sealed class ContextCompiler : IContextCompiler
             // needs.
             if (task.Detail.Length > 0)
             {
-                section.AppendLine($"  The full description: `loadout task show {task.Id}`.");
+                section.AppendLine($"{indent}  The full description: `loadout task show {task.Id}`.");
             }
         }
 

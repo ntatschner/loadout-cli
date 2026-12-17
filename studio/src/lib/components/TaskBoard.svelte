@@ -16,7 +16,7 @@
   import { reveal } from '../reveal.svelte';
   import { lineFor } from '../commandLine';
   import { markWord } from '../backfill';
-  import { declareWords, listHref, movedSaid, runSaid, showWords, startable, startWords, TASK_MOVE, TASK_NEXT, taskKey, whereOf, whereSaid, type MovedAway, type Task } from '../tasks';
+  import { declareWords, familySaid, listHref, movedSaid, nested, runSaid, showWords, startable, startWords, TASK_MOVE, TASK_NEXT, taskKey, whereOf, whereSaid, type MovedAway, type Task } from '../tasks';
 
   interface Props {
     tasks: Task[];
@@ -103,11 +103,13 @@
   }
 </script>
 
-{#snippet card(task: Task)}
+{#snippet card(task: Task, under = false)}
   {@const into = startIn(task)}
-  <article class={`task ${task.state}`} aria-label={`${task.title}, ${task.state}`}>
+  {@const family = familySaid(task, under)}
+  <article class={`task ${task.state}${under ? ' under' : ''}`} aria-label={`${task.title}, ${task.state}${under ? `, follow-up of ${task.parent}` : ''}`}>
     <span class="tt">{task.title}</span>
     <span class="tx">{[mixed ? whereSaid(task.project) : '', task.id, task.kind, task.declaredBy, when(task.declared)].filter(Boolean).join(' · ')}</span>
+    {#if family}<span class="family">{family}</span>{/if}
     {#if markWord(task.mark)}<span class="ls-tag needs mark">{markWord(task.mark)}</span>{/if}
     {#if task.moved}<span class="came">Moved here {movedSaid(task.moved)}</span>{/if}
     {#if task.note}<p class="note">{task.note}</p>{/if}
@@ -150,14 +152,14 @@
       {@const ones = shown.filter((task) => task.state === state)}
       <section class="col" aria-labelledby={`${name}-${state}`}>
         <h4 id={`${name}-${state}`}><Signal word={state} />{title}<span class="n">{ones.length}</span></h4>
-        {#each ones as task (taskKey(task))}{@render card(task)}{:else}<p class="empty">{paged ? 'None on this page.' : empty}</p>{/each}
+        {#each nested(ones) as { task, under } (taskKey(task))}{@render card(task, under)}{:else}<p class="empty">{paged ? 'None on this page.' : empty}</p>{/each}
       </section>
     {/each}
   </div>
   {#if closed.length}
     <details class="closed">
       <summary>{done} done, {closed.length - done} dropped</summary>
-      <div class="grid">{#each closed as task (taskKey(task))}{@render card(task)}{/each}</div>
+      <div class="grid">{#each nested(closed) as { task, under } (taskKey(task))}{@render card(task, under)}{/each}</div>
     </details>
   {/if}
   {#if away.length}
