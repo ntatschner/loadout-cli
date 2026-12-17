@@ -52,6 +52,26 @@ public sealed partial class JournalKindsCoverageTests
     }
 
     [Fact]
+    public void The_delivery_gate_is_told_as_a_push_not_a_merge()
+    {
+        static string Told(string kind, string data) =>
+            RunNarrative.Template(new RunEvent(At, null, kind, JsonDocument.Parse(data).RootElement)) ?? string.Empty;
+
+        Told(JournalKinds.GateOpened, """{"gate":"deliver","branch":"teams-1"}""")
+            .Should().Be("Asked to push teams-1 and open a draft pull request");
+        Told(JournalKinds.GateDecided, """{"gate":"deliver","branch":"teams-1","allowed":true}""")
+            .Should().Be("Push allowed");
+        Told(JournalKinds.GateDecided, """{"gate":"deliver","branch":"teams-1","allowed":false}""")
+            .Should().Be("Push refused");
+
+        // The merge gate keeps its own words.
+        Told(JournalKinds.GateOpened, """{"gate":"merge","branch":"teams-1"}""")
+            .Should().Be("Merge gate open for teams-1");
+        Told(JournalKinds.GateDecided, """{"gate":"merge","allowed":true}""")
+            .Should().Be("Merge allowed");
+    }
+
+    [Fact]
     public void Every_written_kind_is_listed()
     {
         var written = WrittenKinds(SourceRoot());

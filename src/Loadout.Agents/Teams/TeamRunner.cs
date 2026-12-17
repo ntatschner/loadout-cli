@@ -2305,8 +2305,10 @@ public sealed partial class TeamRunner : ITeamRunner
         }
 
         /// <summary>What an event says the node is doing, or null for one that says nothing.</summary>
-        private static string? Describe(HeadlessEvent evt) => evt switch
+        internal static string? Describe(HeadlessEvent evt) => evt switch
         {
+            // Claude Code's tool for a schema-bound answer: the report itself.
+            HeadlessToolUse { Tool: "StructuredOutput", FromSubagent: false } => "writing its report",
             HeadlessToolUse use => Cut($"{use.Tool}{Target(use.InputJson)}"
                 + (use.FromSubagent ? " (subagent)" : string.Empty)),
             HeadlessText { FromSubagent: false } text => Cut(FirstLine(text.Text)),
