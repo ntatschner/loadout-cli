@@ -19,7 +19,7 @@ namespace Loadout.Core.Security;
 /// </summary>
 public static partial class SecretRedactor
 {
-    private const string Placeholder = "[redacted]";
+    internal const string Placeholder = "[redacted]";
 
     /// <summary>Returns the text with recognisable credentials replaced.</summary>
     public static string Redact(string? text)

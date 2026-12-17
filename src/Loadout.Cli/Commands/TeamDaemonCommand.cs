@@ -581,6 +581,8 @@ public sealed class TeamDaemonCommand : AsyncCommand<TeamDaemonCommand.Settings>
                 // Nothing new starts while the daemon waits to stop: every
                 // job is one more thing the restart would wait for.
                 Holding = _ => Holding(),
+                Warning = said => output.WriteLine(
+                    $"[dim]{_time.GetUtcNow().ToLocalTime():HH:mm}[/] {Markup.Escape(said)}"),
             };
 
             // And commands typed in a terminal, handed over by a launcher of

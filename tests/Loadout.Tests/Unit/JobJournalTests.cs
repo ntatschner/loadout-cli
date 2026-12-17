@@ -164,6 +164,64 @@ public sealed class JobJournalTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task A_secret_flag_s_value_given_as_the_next_word_never_reaches_any_file_or_the_shown_words()
+    {
+        const string Value = "s3cr3t-value-123";
+        CommandJob job;
+
+        using (var journal = new JobJournal(_directory, TimeProvider.System))
+        {
+            var jobs = new CommandJobs(_commands, TimeProvider.System, journal: journal);
+            _commands.Next = new StubProcessLauncher.StubPipedProcess("found\n", exitCode: 0);
+
+            var started = await jobs.StartAsync("memory find", ["--api-token", Value], watchOnly: false, CancellationToken.None);
+
+            started.Failed.Should().BeFalse(started.Error);
+            job = started.Value!;
+            _commands.Started.Single().Should().Contain(Value, "the command itself is handed the words as they were");
+
+            await EndedAsync(job);
+        }
+
+        job.Words.Should().NotContain(word => word.Contains(Value, StringComparison.Ordinal), "the words are served to the page");
+        job.Line.Should().NotContain(Value);
+
+        foreach (var file in Directory.EnumerateFiles(_directory, "*", SearchOption.AllDirectories))
+        {
+            File.ReadAllText(file).Should().NotContain(Value, $"{Path.GetFileName(file)} is on disk");
+        }
+    }
+
+    [Fact]
+    public async Task A_journal_that_cannot_be_written_when_a_job_ends_still_disposes_the_process_and_says_why()
+    {
+        var warnings = new List<string>();
+        using var journal = new JobJournal(_directory, TimeProvider.System);
+        var jobs = new CommandJobs(_commands, TimeProvider.System, journal: journal) { Warning = warnings.Add };
+        var process = new Disposable(StubProcessLauncher.StubPipedProcess.Hanging("working\n"));
+        _commands.Next = process;
+
+        var job = (await jobs.StartAsync("memory find", ["build"], watchOnly: false, CancellationToken.None)).Value!;
+
+        // Held open with no sharing, so appending the job's ending fails as a full or locked disk would.
+        using (new FileStream(Path.Combine(_directory, "journal.jsonl"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            jobs.Cancel(job.Id).Should().BeTrue();
+
+            var until = DateTime.UtcNow.AddSeconds(10);
+
+            while (!process.Disposed)
+            {
+                DateTime.UtcNow.Should().BeBefore(until, "the process is disposed however the journal fares");
+                await Task.Delay(20);
+            }
+        }
+
+        job.State.Should().Be("cancelled");
+        warnings.Should().ContainSingle().Which.Should().Contain(job.Id);
+    }
+
     private static JsonElement Shown(CommandJob job) =>
         JsonSerializer.SerializeToElement(CommandsApi.Shown(job, withOutput: true));
 
@@ -192,7 +250,8 @@ public sealed class JobJournalTests : IDisposable
         public IReadOnlyList<StudioCommand> Catalogue { get; } =
         [
             new("memory find", "Find", "Memory", "", true, new StudioReach("commands", StudioEffect.Reads),
-                [new StudioArgument("QUERY", 0, true, false, "")], []),
+                [new StudioArgument("QUERY", 0, true, false, "")],
+                [new StudioOption("--api-token", null, "value", "TOKEN", "", false, false, [])]),
         ];
 
         public IPipedProcess Next { get; set; } = new StubProcessLauncher.StubPipedProcess(string.Empty, exitCode: 0);
@@ -204,6 +263,34 @@ public sealed class JobJournalTests : IDisposable
             Started.Add(words);
 
             return Task.FromResult(OperationResult<IPipedProcess>.Ok(Next));
+        }
+    }
+
+    /// <summary>A child that remembers whether it was disposed.</summary>
+    private sealed class Disposable(IPipedProcess inner) : IPipedProcess
+    {
+        public bool Disposed { get; private set; }
+
+        public int ProcessId => inner.ProcessId;
+
+        public DateTimeOffset StartedAt => inner.StartedAt;
+
+        public TextWriter Input => inner.Input;
+
+        public TextReader Output => inner.Output;
+
+        public TextReader Error => inner.Error;
+
+        public Task<int> Exited => inner.Exited;
+
+        public Task CloseInputAsync() => inner.CloseInputAsync();
+
+        public void Kill() => inner.Kill();
+
+        public async ValueTask DisposeAsync()
+        {
+            await inner.DisposeAsync();
+            Disposed = true;
         }
     }
 }

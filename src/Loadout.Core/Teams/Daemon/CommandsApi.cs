@@ -232,6 +232,12 @@ public sealed class CommandJobs
     /// </summary>
     public Func<string, string?>? Holding { get; init; }
 
+    /// <summary>
+    /// Told what went wrong keeping the jobs, such as a journal that could not
+    /// be written, for the daemon's log. Never a job's words or output.
+    /// </summary>
+    public Action<string>? Warning { get; init; }
+
     /// <summary>Changes whenever a job starts or ends, for the event stream to notice.</summary>
     public int Stamp => Volatile.Read(ref _stamp);
 
@@ -332,7 +338,7 @@ public sealed class CommandJobs
         ArgumentNullException.ThrowIfNull(words);
         ArgumentNullException.ThrowIfNull(work);
 
-        var job = new CommandJob(NewId(), kind, path, [.. words.Select(Checked)], origin, _time.GetUtcNow())
+        var job = new CommandJob(NewId(), kind, path, CheckedWords(words), origin, _time.GetUtcNow())
         {
             Stopping = new CancellationTokenSource(),
         };
@@ -399,14 +405,17 @@ public sealed class CommandJobs
     }
 
     /// <summary>Writes down how a job ended, and from then on reads its output from its files.</summary>
+    /// <remarks>
+    /// A journal that cannot be written is said to the daemon's log and the
+    /// job keeps its output in memory: this runs in the finally of the work
+    /// that followed the job, and throwing there would skip what comes after.
+    /// </remarks>
     private void Ended(CommandJob job)
     {
         job.EndedAt = _time.GetUtcNow();
 
-        if (job.Journal is { } journal)
+        if (job.Journal is { } journal && WroteEnding(journal, job))
         {
-            journal.Ended(job);
-
             lock (job.Output)
             {
                 lock (job.Error)
@@ -419,6 +428,22 @@ public sealed class CommandJobs
         }
 
         Interlocked.Increment(ref _stamp);
+    }
+
+    private bool WroteEnding(JobJournal journal, CommandJob job)
+    {
+        try
+        {
+            journal.Ended(job);
+
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Warning?.Invoke(Checked($"Could not write down how job {job.Id} ended: {ex.Message}"));
+
+            return false;
+        }
     }
 
     private static string NewId() => Guid.NewGuid().ToString("N")[..12];
@@ -514,7 +539,7 @@ public sealed class CommandJobs
 
         // The job keeps the words with any secret taken out, since they are
         // shown and written down; the command is handed them as they were.
-        var job = new CommandJob(NewId(), "command", path, [.. line.Select(Checked)], origin, _time.GetUtcNow());
+        var job = new CommandJob(NewId(), "command", path, CheckedWords(line), origin, _time.GetUtcNow());
         var started = await _commands.StartAsync(line, ct).ConfigureAwait(false);
 
         if (started.Failed)
@@ -666,16 +691,21 @@ public sealed class CommandJobs
         }
         finally
         {
-            if (announce)
+            try
             {
-                Ended(job);
+                if (announce)
+                {
+                    Ended(job);
+                }
+                else
+                {
+                    job.EndedAt = _time.GetUtcNow();
+                }
             }
-            else
+            finally
             {
-                job.EndedAt = _time.GetUtcNow();
+                await process.DisposeAsync().ConfigureAwait(false);
             }
-
-            await process.DisposeAsync().ConfigureAwait(false);
         }
     }
 
@@ -709,6 +739,45 @@ public sealed class CommandJobs
             into.Append(checkedLine).Append('\n');
             job.Journal?.Wrote(job, checkedLine, error);
         }
+    }
+
+    /// <summary>
+    /// The words as they are shown and written down: each one checked, and a
+    /// word the redactor would take as the value of the words before it
+    /// replaced whole.
+    /// </summary>
+    /// <remarks>
+    /// The redactor reads a flag and its value across a space
+    /// (<c>--api-token value</c>), and a header across two
+    /// (<c>Authorization: Bearer value</c>), so a word checked on its own can
+    /// pass when the line it belongs to would not. Each word is read again
+    /// after the two before it, quoted as the line quotes them, and wherever
+    /// that reading differs from the words read apart, the word goes.
+    /// </remarks>
+    internal static IReadOnlyList<string> CheckedWords(IReadOnlyList<string> words)
+    {
+        var shown = new string[words.Count];
+
+        for (var i = 0; i < words.Count; i++)
+        {
+            shown[i] = Checked(words[i]);
+
+            if (i == 0)
+            {
+                continue;
+            }
+
+            var from = Math.Max(0, i - 2);
+            var before = string.Join(' ', words.Skip(from).Take(i - from).Select(CommandsApi.Quoted));
+            var word = CommandsApi.Quoted(words[i]);
+
+            if (!string.Equals(Checked(before + " " + word), Checked(before) + " " + Checked(word), StringComparison.Ordinal))
+            {
+                shown[i] = SecretRedactor.Placeholder;
+            }
+        }
+
+        return shown;
     }
 
     /// <summary>
