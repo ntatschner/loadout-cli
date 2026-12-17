@@ -2650,6 +2650,17 @@ its done-when, so the pieces of a split plan run in order. A loop of afters, or
 an after naming a dropped task, is refused when it is added, because either
 would stall the queue without a word.
 
+**What an idea left for later goes with it.** Accepting an idea turns each
+addition you marked for later into a task of its own, a follow-up of the task
+the idea became. `team run --task` on that task, queued or not, takes its open
+follow-ups with it: their titles go into the goal, each one's done-when into the
+run's, named by the follow-up it came from, and each moves to doing and on to the
+run's end with the task. A follow-up with no done-when is held to being
+finished. The task itself can be done already; the run is then for the
+follow-ups alone, and the task stays done. A session started on the task with
+`--task-id` is told about the follow-ups in the same way, and moves them to doing
+with it.
+
 **A task can be offered what it lacks.** A release task on a project with no
 CI is offered a prerequisite for it, and a queue holds the task on that like any
 other link. A fresh profile closes the prerequisite once it sees the capability.

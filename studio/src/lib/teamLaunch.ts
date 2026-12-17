@@ -128,6 +128,7 @@ export function launchSaid(read: LaunchRead): LaunchLine[] {
  * rather than an idea. The command refuses the rest; this keeps the button
  * off them rather than offering a refusal.
  */
-export function teamable(task: { state: string; kind?: string }): boolean {
-  return ['open', 'doing', 'blocked'].includes(task.state) && task.kind !== 'idea';
+export function teamable(task: { state: string; kind?: string; followUps?: number }): boolean {
+  // A finished task still takes a run for what its idea left for later.
+  return (['open', 'doing', 'blocked'].includes(task.state) || (task.state === 'done' && (task.followUps ?? 0) > 0)) && task.kind !== 'idea';
 }

@@ -32,7 +32,7 @@
   const words = $derived(showWords(task.id, task.project));
   // A team works in a project's repository, so only a task on a project's
   // list, and one still to be done, can have one run on it.
-  const runnable = $derived(typeof task.project === 'string' && task.project.length > 0 && teamable({ state: full?.state || task.state, kind: task.kind }));
+  const runnable = $derived(typeof task.project === 'string' && task.project.length > 0 && teamable({ state: full?.state || task.state, kind: task.kind, followUps: task.followUps }));
   const when = (at: string) => new Date(at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
   onMount(() => {

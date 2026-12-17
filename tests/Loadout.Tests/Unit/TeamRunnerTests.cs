@@ -4311,6 +4311,11 @@ public sealed partial class TeamRunnerTests : IDisposable
         {
             Declared.Add((projectSlug, id, state, declaredBy, title, note));
 
+            if (Items.FirstOrDefault(one => one.Id == id) is { } listed)
+            {
+                listed.State = state;
+            }
+
             return Task.FromResult(OperationResult<TaskItem>.Ok(new TaskItem { Id = id, State = state }));
         }
 
@@ -4318,8 +4323,11 @@ public sealed partial class TeamRunnerTests : IDisposable
             string? projectSlug, string by, bool apply, CancellationToken ct = default) =>
             throw new NotSupportedException("a team run shortens no title");
 
+        /// <summary>The list as it stands; a declaration moves the one it names.</summary>
+        public List<TaskItem> Items { get; } = [];
+
         public Task<OperationResult<IReadOnlyList<TaskItem>>> ListAsync(string? projectSlug, CancellationToken ct = default) =>
-            Task.FromResult(OperationResult<IReadOnlyList<TaskItem>>.Ok([]));
+            Task.FromResult(OperationResult<IReadOnlyList<TaskItem>>.Ok([.. Items]));
 
         public Task<OperationResult> RemoveAsync(string? projectSlug, string id, CancellationToken ct = default) =>
             Task.FromResult(OperationResult.Ok());

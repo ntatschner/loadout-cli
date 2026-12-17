@@ -218,6 +218,15 @@ public sealed class TaskListCommand : AsyncCommand<TaskListCommand.Settings>
         var recorded = where.Keys.ToList();
         var now = _time.GetUtcNow();
 
+        // Each task's own list, for what it sits under: a follow-up is under
+        // the task its idea became on the same list, never one of the same
+        // id on another project's.
+        var onList = recorded.ToLookup(item => where[item] ?? string.Empty);
+
+        string? ParentOf(TaskItem item) => TaskFollowUps.ParentOf(item, [.. onList[where[item] ?? string.Empty]]);
+
+        int FollowUpsOf(TaskItem item) => TaskFollowUps.Open(item, onList[where[item] ?? string.Empty]).Count;
+
         // Only work is checked against the repository and turned into
         // suggestions. An idea has no commits to show for itself and is not
         // something to start, so both would be noise about it.
@@ -303,6 +312,8 @@ public sealed class TaskListCommand : AsyncCommand<TaskListCommand.Settings>
                     typeBy = item.TypeBy is { } typeBy ? TaskTypes.Name(typeBy) : null,
                     labels = item.Labels,
                     source = item.Source is { } source ? TaskSources.Name(source) : null,
+                    parent = ParentOf(item),
+                    followUps = FollowUpsOf(item),
                     project = where[item],
                     item.DeclaredBy,
                     declared = item.DeclaredUtc,
@@ -368,18 +379,32 @@ public sealed class TaskListCommand : AsyncCommand<TaskListCommand.Settings>
             _console.Profile.Out.IsTerminal ? _console.Profile.Width : null,
             every ? shown.Select(item => where[item]) : null);
 
-        foreach (var item in shown)
+        // Each follow-up under the task its idea became, when both are on
+        // this page of one list. Every list at once is left flat: ids repeat
+        // across projects, and a row's project is already said on it.
+        var ordered = every ? shown.Select(item => (Task: item, Depth: 0)).ToList() : [.. TaskFollowUps.Nested(shown)];
+
+        foreach (var (item, depth) in ordered)
         {
-            output.WriteLine(rows.Line(item, where[item]));
+            var indent = new string(' ', depth * 2);
+
+            output.WriteLine(indent + rows.Line(item, where[item]));
 
             var mark = ContractBackfill.Label(ContractBackfill.MarkOf(item));
+            var family = FollowUpsOf(item) is > 0 and var count
+                ? $" · {count} follow-up{(count == 1 ? string.Empty : "s")} open"
+                : depth == 0 && ParentOf(item) is { } parent
+                    ? $" · follow-up of {Markup.Escape(parent)}"
+                    : string.Empty;
 
             output.WriteLine(
-                (mark is null ? "  [dim]" : $"  [yellow]{mark}[/] [dim]· ")
+                indent
+                + (mark is null ? "  [dim]" : $"  [yellow]{mark}[/] [dim]· ")
                 + $"{Markup.Escape(item.DeclaredBy.Length > 0 ? item.DeclaredBy : "nobody named")}"
                 + $", {item.DeclaredUtc:yyyy-MM-dd}"
                 + (item.Moved is { } came ? $" · {Markup.Escape(TaskTrace.From(came))}" : string.Empty)
                 + (item.Detail.Length > 0 ? " · more with task show" : string.Empty)
+                + family
                 + "[/]"
                 + (RunOn(item) is { } on ? $" [yellow]· {Markup.Escape(TaskLaunches.Said(on))}[/]" : string.Empty));
         }
@@ -1278,6 +1303,10 @@ public sealed class TaskShowCommand : AsyncCommand<TaskShowCommand.Settings>
         var unmet = TaskRequires.Unmet(task, lists);
         var requiredBy = TaskLinks.RequiredBy(new TaskLink { Project = here, Id = task.Id }, every);
 
+        // What its idea left for later, and what this one sits under.
+        var followUps = TaskFollowUps.Of(task, read.Value.Items);
+        var parent = TaskFollowUps.ParentOf(task, read.Value.Items);
+
         if (output.IsJson)
         {
             // The task as every surface writes it, beside the list's revision,
@@ -1287,6 +1316,13 @@ public sealed class TaskShowCommand : AsyncCommand<TaskShowCommand.Settings>
                 project = slug,
                 revision = read.Value.Revision,
                 task = TaskOperations.Json(task),
+                parent,
+                followUps = followUps.Select(one => new
+                {
+                    id = one.Id,
+                    title = one.Title,
+                    state = one.State.ToString().ToLowerInvariant(),
+                }),
                 idea = accepted is null ? null : new { plan = accepted.PlanPath, accepted = accepted.AcceptedUtc, by = accepted.AcceptedBy },
                 held = unmet.Count > 0,
                 requiredBy = requiredBy.Select(TaskRequires.Name),
@@ -1332,6 +1368,9 @@ public sealed class TaskShowCommand : AsyncCommand<TaskShowCommand.Settings>
         Section(output, "Requires", string.Join('\n', task.Requires.Select(link =>
             TaskRequires.Name(link, here) + (unmet.FirstOrDefault(one => TaskRequires.Same(one.Link, link)) is { } waits ? $" ({waits.Why})" : " (done)"))));
         Section(output, "Required by", string.Join('\n', requiredBy.Select(link => TaskRequires.Name(link, here))));
+        Section(output, "Follow-up of", parent ?? string.Empty);
+        Section(output, "Follow-ups", string.Join('\n', followUps.Select(one =>
+            $"{one.Id} ({one.State.ToString().ToLowerInvariant()}) {(one.Title.Length > 0 ? one.Title : one.Id)}")));
         Section(output, "Note", task.Note);
         Section(output, "Detail", task.Detail);
         Section(output, "Done when", string.Join('\n', task.DoneWhen.Select(one => $"- {one}")));
