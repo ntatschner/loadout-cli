@@ -80,9 +80,18 @@ export function followJob(origin: () => string): Followed {
           timer = setTimeout(() => void read(), POLL);
         }
       } catch (error) {
-        if (!gone && error instanceof SignedOut) {
-          studio.signedOut = true;
+        if (gone) {
+          return;
         }
+
+        if (error instanceof SignedOut) {
+          studio.signedOut = true;
+          return;
+        }
+
+        // A read that failed for a moment (the daemon restarting, a dropped
+        // connection) is tried again, or a running job would freeze on show.
+        timer = setTimeout(() => void read(), POLL);
       }
     };
 

@@ -59,4 +59,16 @@ describe('followJob', () => {
 
     expect(shown()).toBe('resting');
   });
+
+  it('keeps reading after a read fails for a moment, and ends showing the result', async () => {
+    const { commands } = await import('../api');
+    vi.mocked(commands.jobs).mockRejectedValueOnce(new Error('connection reset'));
+    listed = [job('j2', 'running', '2026-12-17T11:00:00Z')];
+
+    render(FollowProbe, { origin: KEY });
+    await vi.waitFor(() => expect(shown()).toBe('running'), { timeout: 2000 });
+
+    listed = [job('j2', 'done', '2026-12-17T11:00:00Z', 'Finished after the blip.')];
+    await vi.waitFor(() => expect(shown()).toBe('ended: Finished after the blip.'), { timeout: 2000 });
+  });
 });

@@ -110,4 +110,28 @@ describe('CommandForm', () => {
     expect(screen.queryByText(/reads that at the start of its next round/)).toBeNull();
     expect(screen.getByText('$ loadout team message r2')).toBeTruthy();
   });
+
+  it('keys its job on the values the page gave it, so another project’s drawer does not show it', async () => {
+    // instructions new on Context, project onboard on Projects: the same path
+    // preset with a different --project, none of it fixed.
+    const create: StudioCommand = {
+      ...message,
+      path: 'instructions new',
+      arguments: [],
+      options: [{ name: '--project', short: null, kind: 'value', valueName: 'SLUG', description: 'The project.', required: false, global: false, choices: [] }],
+    };
+
+    const first = render(CommandForm, { command: create, preset: { '--project': 'alpha' } });
+    await fireEvent.click(screen.getByRole('button', { name: /^run/i }));
+    await settle();
+
+    expect(screen.getByText(/reads that at the start of its next round/)).toBeTruthy();
+    first.unmount();
+
+    render(CommandForm, { command: create, preset: { '--project': 'beta' } });
+    await settle();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(screen.queryByText(/reads that at the start of its next round/)).toBeNull();
+  });
 });

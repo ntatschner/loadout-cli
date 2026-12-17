@@ -61,7 +61,10 @@
 
   // The job is found again by where it was started, not held here, so going
   // to another page and coming back shows it still running, or how it ended.
-  const origin = $derived(originOf(router.route.page, commandPath, fixed.length ? JSON.stringify(fixed.map((name) => [name, preset[name] ?? null])) : null));
+  // Keyed on everything the page preset, not only the fixed values: one
+  // drawer per project (instructions new, project onboard) presets
+  // --project without fixing it, and would otherwise share one key.
+  const origin = $derived(originOf(router.route.page, commandPath, Object.keys(preset).length ? presetKey : null));
   const followed = followJob(() => origin);
 
   $effect(() => {
