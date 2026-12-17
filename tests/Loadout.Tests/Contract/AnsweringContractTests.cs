@@ -364,7 +364,13 @@ public sealed class AnsweringContractTests
                 Target = "git status --short",
                 At = asked,
                 Kind = "permission",
-                Options = new[] { "yes", "yes, and don't ask again for Bash(git status:*)", "no" },
+                Options = new[]
+                {
+                    "yes",
+                    "yes, and don't ask again for Bash(git status:*)",
+                    "yes, and don't ask any role again for Bash(git status:*)",
+                    "no",
+                },
                 Until = asked.AddMinutes(5),
             }));
     }
@@ -393,6 +399,27 @@ public sealed class AnsweringContractTests
 
         answer.GetProperty("Allowed").GetBoolean().Should().BeTrue();
         answer.GetProperty("Chosen").GetString().Should().Be("yes, and don't ask again for Bash(git status:*)");
+    }
+
+    [BuiltCliFact]
+    public async Task Every_role_is_recorded_as_the_option_for_every_role()
+    {
+        using var loadout = new LoadoutProcess();
+
+        var directory = await RunAsync(loadout, finished: false);
+
+        File.Delete(Path.Combine(directory, "ask-gate-b4302e02.json"));
+        await PermissionAsync(directory);
+
+        var run = await loadout.RunAsync("team", "gate", Run, "--answer", "every-role");
+
+        run.ExitCode.Should().Be(0, run.StandardOutput + run.StandardError);
+
+        var answer = JsonDocument.Parse(await File.ReadAllTextAsync(
+            Path.Combine(directory, "answer-implementer-1-toolu_9.json"))).RootElement;
+
+        answer.GetProperty("Allowed").GetBoolean().Should().BeTrue();
+        answer.GetProperty("Chosen").GetString().Should().Be("yes, and don't ask any role again for Bash(git status:*)");
     }
 
     [BuiltCliFact]

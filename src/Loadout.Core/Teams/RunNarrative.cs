@@ -266,7 +266,7 @@ public static class RunNarrative
         JournalKinds.NodeTurn => $"finished a turn costing ${(entry.Number("cost") ?? 0m).ToString("0.00", CultureInfo.InvariantCulture)}",
         JournalKinds.NodeDoing => $"was working: {entry.Text("doing") ?? "on its task"}",
         JournalKinds.NodeSaid => $"was working: {entry.Text("line") ?? entry.Text("doing") ?? "on its task"}",
-        JournalKinds.RunStarted or JournalKinds.RunFinished or JournalKinds.RunReopened or JournalKinds.RunBudget
+        JournalKinds.RunStarted or JournalKinds.RunFinished or JournalKinds.RunReopened or JournalKinds.RunBudget or JournalKinds.RunAutonomy
             or JournalKinds.RunResolved or JournalKinds.RunUnresolved or JournalKinds.RunHandover or JournalKinds.RunNote
             or JournalKinds.RunStalled or JournalKinds.RoundStarted or JournalKinds.CriterionChecked
             or JournalKinds.CriteriaAgreed or JournalKinds.CriteriaNone or JournalKinds.CriteriaDefaults

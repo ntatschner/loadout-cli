@@ -824,7 +824,8 @@ public sealed class DashboardServer : IDisposable
         Texts(asked, "checks"),
         Texts(asked, "followUps"),
         Text(asked, "role"),
-        Text(asked, "rule"));
+        Text(asked, "rule"),
+        Text(asked, "autonomy"));
 
     /// <summary>A list of strings out of a request body, in order, or null where it sent none.</summary>
     private static IReadOnlyList<string>? Texts(JsonElement? body, string name) =>

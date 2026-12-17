@@ -155,6 +155,7 @@
 | `loadout team follow-ups accept <run> <id>...` | Make follow-ups into tasks on the run's project, each with the run as its source. `task move` takes one elsewhere afterwards |
 | `loadout team follow-ups dismiss <run> <id>... [--why <text>]` | Decide against follow-ups, so they stop waiting and are never offered again |
 | `loadout team grants [run]` | What a run may do without asking you again: each "yes, and don't ask again" answered during it, by role, with when it was given |
+| `loadout team grants allow <run> --allow <command or tool>` | Allow a command, such as `git apply`, or a tool, such as `WebFetch`, while the run goes: for every role, or one with `--role`. Nodes still running stop being refused or asking about it at their next call |
 | `loadout team grants revoke <run> --role <role> --rule <rule>` | Take one back, or several with `--all` (narrowed by `--role`). Nodes still running ask you again at their next call like it |
 | `loadout team run <team> "<goal>" --follows <run>` | Carry on from a run that ended short: its lead is told how that one ended, what stopped it and what you said |
 | `loadout team runs close <run>` | End a run whose driver has died, so remove, prune and resume take it. Refused while anything is driving it; a run from an older build is asked about first, or takes `--yes`. A run that has already finished is refused with exit code 13, and never asked about |
@@ -194,6 +195,7 @@
 | `loadout team gate` | Answer something a run stopped to ask |
 | `loadout team message` | Say something to a run's lead, read at its next round |
 | `loadout team halt` | Stop a run after its current round, hold it, or let it carry on |
+| `loadout team autonomy <run> --to <autonomy>` | Change how a running team behaves: `manual`, `supervised` or `autonomous`. Its nodes' questions follow at once, its own checkpoints from its next round |
 | `loadout team budget` | Change what a running team may spend in all, from its next round on: a figure, or `none` for no cap |
 | `loadout team resume` | Pick up a team run that has ended, where it stopped: `--usd` for more money or `none` for no cap, `--rounds` for more rounds, `--message` for the lead, one `--answer` per question the lead stopped on, or `--without-answers` to carry on without. Refuses a run with questions open and neither when nobody can be asked. Says what the lead's next turn is likely to cost first |
 | `loadout team handover` | What a run handed to you because only you could do it: a push, a CI run, or a check by hand. `--check <n>` ticks one off as review evidence in your name; once every one is ticked the run is judged again and ends done |

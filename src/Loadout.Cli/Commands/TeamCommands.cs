@@ -1567,7 +1567,7 @@ public sealed class TeamRunCommand : AsyncCommand<TeamRunCommand.Settings>
         /// </remarks>
         [CommandOption("--allow <COMMAND>")]
         [Description(
-            "A shell command every node may run without asking, such as \"git apply\". Repeat it for each. "
+            "A shell command or tool every node may use without asking, such as \"git apply\" or WebFetch. Repeat it for each. "
             + "Given as if you had said don't ask again, and still held to where each node may write.")]
         public string[] Allow { get; init; } = [];
 

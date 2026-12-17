@@ -407,7 +407,12 @@ internal sealed class NodeSessions
                         .. Standing(team, request.Remediation, request.TrustedRemedies),
                         .. Core.Tools.ToolOffer.For(_tools, role.Id, request.Remediation, request.TrustedTools),
                     ],
-                    Writes: Writes(role.Id, brief)),
+                    Writes: Writes(role.Id, brief),
+
+                    // Whether anybody could be asked, kept beside Ask so that
+                    // a change of autonomy while this node works can work Ask
+                    // out again without guessing who is watching.
+                    Watched: run?.Watched ?? false),
                 ct).ConfigureAwait(false);
 
         var options = new HeadlessOptions(

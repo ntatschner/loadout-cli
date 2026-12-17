@@ -164,6 +164,33 @@ Every place a run can start from offers the choice. In Studio, a schedule
 always sends the posture it shows, including when that is the team's own, and
 a queue's window says which posture each run it starts takes.
 
+### Changing it while the run goes
+
+```
+loadout team autonomy 20261217-0912-ab12 --to autonomous
+```
+
+Or choose it on the run's page in Studio. It lands at two speeds:
+
+1. Its nodes' permission questions follow at once, because whatever answers
+   them reads the run on every question. Made autonomous, a node's next call
+   that no rule covers is refused rather than put to you. Made supervised, it
+   is put to you, where somebody can be asked.
+2. The run's own checkpoints follow from its next round, as a budget change
+   does: briefing the lead, merging, pushing. The run's log says when it took
+   the change.
+
+What it does not change:
+
+- A question already waiting is still yours to answer.
+- A node already working keeps what its brief allowed it. A node briefed while
+  the run was autonomous may still push what its team allows.
+- What a node may run without asking. That is its role's and its grants'; see
+  below.
+- A run nobody can answer does not go manual. It says so and stays as it was.
+
+A finished run is not changed. Pick it up with `team resume --autonomy` instead.
+
 ## Commands its nodes may run without asking
 
 A node that needs a command its role does not cover asks. In a supervised run
@@ -195,6 +222,28 @@ answered "don't ask again", so it is listed with the run's other grants and
    `team-outward-allowed`.
 
 Studio's run sheet has the same box, one command per line.
+
+A tool can be allowed the same way, by its name as the agent gives it:
+`--allow WebFetch`, or `--allow "WebFetch(https://learn.microsoft.com/*)"` for
+one site. Two kinds are refused: `Agent` and `Task`, because a node never starts
+agents of its own, and an MCP tool, because one can send or publish. Allow an
+MCP tool by answering a node that asks, with the call in front of you.
+
+### While the run goes
+
+```
+loadout team grants allow 20261217-0912-ab12 --allow "git apply" --allow WebFetch
+```
+
+Or use "Allow a command" on the run's page. It is given to every role unless
+you name one with `--role`, and it reaches nodes still running at their next
+call. It is held to the same three limits above. This is the way to widen an
+autonomous run while it goes, since an autonomous run asks nobody.
+
+When a node asks, a permission question offers two ways to stop asking: "don't
+ask again" for the role that asked, and "don't ask any role again" for every
+role in the run. On the command line they are `--answer always` and
+`--answer every-role`.
 
 ## What a run may spend
 

@@ -4,7 +4,10 @@ using System.Text.Json.Nodes;
 namespace Loadout.Core.Teams;
 
 /// <summary>One "don't ask again" a person gave a role during a run, and still in force.</summary>
-/// <param name="Role">The role it was given to, which every node of that role shares.</param>
+/// <param name="Role">
+/// The role it was given to, which every node of that role shares, or
+/// <see cref="RunGrants.EveryRole"/> where it was given to every role.
+/// </param>
 /// <param name="Rule">The rule as stored and matched, such as <c>Bash(git status:*)</c>.</param>
 /// <param name="Said">The rule in words, as the question offered it.</param>
 /// <param name="At">When it was given, or null for one written before that was kept.</param>
@@ -36,6 +39,35 @@ public static class RunGrants
 {
     private const string Prefix = "agreed-";
     private const string Suffix = ".jsonl";
+
+    /// <summary>
+    /// The role a grant for every role in the run is given to. Not a name a
+    /// team can give a role, since a role is a specialist's id.
+    /// </summary>
+    public const string EveryRole = "*";
+
+    /// <summary>A role as a person reads it: "every role" for <see cref="EveryRole"/>.</summary>
+    public static string Named(string role) => role == EveryRole ? "every role" : role;
+
+    /// <summary>
+    /// The rules in force for one role's nodes: its own, then those given to
+    /// every role, each once.
+    /// </summary>
+    /// <remarks>
+    /// Kept apart from <see cref="For"/>, which is one role's file alone,
+    /// because a revoke is written to the file the grant came from: taking
+    /// back an every-role grant under one role's name would write it where it
+    /// takes nothing back.
+    /// </remarks>
+    public static IReadOnlyList<string> InForce(string directory, string role)
+    {
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(role);
+
+        return role == EveryRole
+            ? For(directory, role)
+            : [.. For(directory, role).Concat(For(directory, EveryRole)).Distinct(StringComparer.Ordinal)];
+    }
 
     /// <summary>Every grant still in force in a run, by role then in the order given.</summary>
     public static IReadOnlyList<RunGrant> In(string directory)
