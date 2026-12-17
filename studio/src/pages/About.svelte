@@ -9,7 +9,9 @@
   import UpdateSheet from '../lib/components/UpdateSheet.svelte';
   import { aboutLoadout, Refused, SignedOut, type AboutLoadout, type Job } from '../lib/api';
   import { lineFor } from '../lib/commandLine';
+  import { followJob } from '../lib/followJob.svelte';
   import { runJob } from '../lib/jobs';
+  import { originOf } from '../lib/origin';
   import { studio } from '../lib/state.svelte';
   import { toasts } from '../lib/toasts.svelte';
 
@@ -20,8 +22,16 @@
   let progress = $state<string[]>([]);
   let restarting = $state(false);
 
+  // The update this page started, found again by its key after the page has
+  // gone and come back: still running, it holds the button and shows what it
+  // has said so far, as it did before you left.
+  const UPDATE = originOf('about', 'update');
+  const followed = followJob(() => UPDATE);
+  const busy = $derived(running || followed.running);
+  const said = $derived(!running && followed.running ? (followed.job?.output ?? '').split(/\r?\n/).filter((line) => line.trim()) : progress);
+
   const upd = $derived(studio.update);
-  const refused = $derived(studio.watchOnly ? studio.watchOnlyReason : running ? 'Already updating' : undefined);
+  const refused = $derived(studio.watchOnly ? studio.watchOnlyReason : busy ? 'Already updating' : undefined);
   /** Only an https address is ever a link: anything else in the model is shown as text. */
   const safe = (url: string) => /^https:\/\/\S+$/.test(url.trim());
   const lines = (text: string | null) => (text ?? '').split(/\r?\n/).filter((line) => line.trim());
@@ -68,7 +78,7 @@
       const job = await runJob('update', words, 600_000, (seen) => {
         last = seen;
         progress = lines(seen.output);
-      });
+      }, UPDATE);
       progress = lines(job.output);
       await studio.loadUpdate();
     } catch (error) {
@@ -144,16 +154,16 @@
     </p>
     <div class="ls-answers flush">
       {#if model.updateAvailable && upd && !upd.pending}
-        <HaloButton label={running ? 'Updating…' : 'Update now'} kind="needs" size="small" cmd={lineFor('update', ['--restart-daemon', '--yes'])} disabledReason={refused} onpress={() => (updating = 'install')} />
+        <HaloButton label={busy ? 'Updating…' : 'Update now'} kind="needs" size="small" cmd={lineFor('update', ['--restart-daemon', '--yes'])} disabledReason={refused} onpress={() => (updating = 'install')} />
       {/if}
       <HaloButton label="Look again" size="small" cmd={lineFor('about', ['--refresh'])} onpress={() => void load(true)} />
     </div>
     {#if restarting}
       <p class="calm" role="status">Restarting Loadout…</p>
     {/if}
-    {#if progress.length}
+    {#if said.length}
       <ol class="progress" role="log" aria-label="What the update said">
-        {#each progress as line, at (at)}<li>{line}</li>{/each}
+        {#each said as line, at (at)}<li>{line}</li>{/each}
       </ol>
     {/if}
   </section>

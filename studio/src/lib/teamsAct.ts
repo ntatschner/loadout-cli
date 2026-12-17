@@ -4,6 +4,7 @@
 // lead. The words match the classic dashboard's mapping (DashboardActions).
 import * as api from './api';
 import { quoted } from './commands';
+import { originOf } from './origin';
 import { studio } from './state.svelte';
 import { gateLine, type GateAnswer } from './teams';
 
@@ -56,7 +57,11 @@ export const stop = (run: string) => studio.perform(() => api.runs.act(run, 'sto
 // and neither, rather than hand its lead the same questions again.
 export const pickUp = (run: string, answers: string[] = [], without = false) =>
   studio.perform(
-    () => api.runs.act(run, 'pickup', answers.length > 0 ? { answers } : without ? { withoutAnswers: true } : {}),
+    () =>
+      api.runs.act(run, 'pickup', {
+        ...(answers.length > 0 ? { answers } : without ? { withoutAnswers: true } : {}),
+        origin: originOf('teams', 'team resume', run),
+      }),
     answers.length > 0 ? 'Picked up with your answers' : without ? 'Picked up without answers' : 'Picked up where it stopped',
     runLines.pickUp(run, answers, without),
   );

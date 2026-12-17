@@ -22,17 +22,23 @@ vi.mock('../api', async (original) => {
     error: '',
   };
 
+  // The daemon keeps the origin a job was started with and lists by it, so
+  // the form finds its job again by the key it sent.
+  const started: Job[] = [];
+
   return {
     ...real,
     commands: {
       ...real.commands,
-      run: vi.fn(async (path: string, words: string[]) => {
+      run: vi.fn(async (path: string, words: string[], origin?: string) => {
         ran.push({ path, words });
+        const one = { ...job, origin: origin ?? null };
+        started.push(one);
 
-        return job;
+        return one;
       }),
-      job: vi.fn(async () => job),
-      jobs: vi.fn(async () => [job]),
+      job: vi.fn(async () => started.at(-1) ?? job),
+      jobs: vi.fn(async (origin?: string) => started.filter((one) => !origin || one.origin === origin)),
     },
   };
 });

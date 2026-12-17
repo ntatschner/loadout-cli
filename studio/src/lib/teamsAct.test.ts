@@ -64,7 +64,7 @@ describe('pickUp', () => {
     said.length = 0;
     await pickUp('r1', ['Merge through the gate', '-- yes, as built']);
 
-    expect(sent).toEqual([{ run: 'r1', verb: 'pickup', body: { answers: ['Merge through the gate', '-- yes, as built'] } }]);
+    expect(sent).toEqual([{ run: 'r1', verb: 'pickup', body: { answers: ['Merge through the gate', '-- yes, as built'], origin: 'teams/team%20resume/r1' } }]);
     expect(said).toEqual(['$ loadout team resume r1 --answer "Merge through the gate" --answer "-- yes, as built"']);
   });
 
@@ -73,16 +73,16 @@ describe('pickUp', () => {
     said.length = 0;
     await pickUp('r1', [], true);
 
-    expect(sent).toEqual([{ run: 'r1', verb: 'pickup', body: { withoutAnswers: true } }]);
+    expect(sent).toEqual([{ run: 'r1', verb: 'pickup', body: { withoutAnswers: true, origin: 'teams/team%20resume/r1' } }]);
     expect(said).toEqual(['$ loadout team resume r1 --without-answers']);
   });
 
-  it('sends nothing extra for a run that stopped on no questions', async () => {
+  it('sends only its origin for a run that stopped on no questions', async () => {
     sent.length = 0;
     said.length = 0;
     await pickUp('r1');
 
-    expect(sent).toEqual([{ run: 'r1', verb: 'pickup', body: {} }]);
+    expect(sent).toEqual([{ run: 'r1', verb: 'pickup', body: { origin: 'teams/team%20resume/r1' } }]);
     expect(said).toEqual(['$ loadout team resume r1']);
   });
 });
