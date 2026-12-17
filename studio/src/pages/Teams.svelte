@@ -517,7 +517,7 @@
   const queuePlan = (team: string) => () => readJson<QueuePlan>('team queue plan', [team]);
 
   // run-next starts a team run, which goes on long after any page would wait
-  // for it, so it is started and left to the Jobs strip; the rest are quick
+  // for it, so it is started and left to the Activity button, which shows how it ends; the rest are quick
   // and are waited for.
   const queueAct = (path: string, words: string[], done: string) =>
     studio.perform(

@@ -700,13 +700,23 @@ export interface StudioCommand {
   options: StudioOption[];
 }
 
-export type JobState = 'running' | 'done' | 'failed' | 'cancelled';
+/** interrupted: it was running when the daemon stopped, so how it ended is not known. */
+export type JobState = 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted';
+
+/** What started a job: a command, or a team run started or picked up from a form. */
+export type JobKind = 'command' | 'team-start' | 'team-pickup';
 
 export interface Job {
   id: string;
   path: string;
   line: string;
   state: JobState;
+  /** Missing from a daemon older than this field, which ran commands only. */
+  kind?: JobKind;
+  /** The key of the control that started it, from origin.ts; null for one started elsewhere. */
+  origin?: string | null;
+  /** The run a team job started or picked up, once it is known. */
+  runId?: string | null;
   exitCode: number | null;
   startedAt: string;
   endedAt: string | null;
@@ -719,9 +729,10 @@ export interface Job {
 /** The command line, run from the page as a child of the daemon's launcher. */
 export const commands = {
   catalogue: () => call<StudioCommand[]>('GET', '/api/v1/commands'),
-  jobs: () => call<Job[]>('GET', '/api/v1/jobs'),
+  /** Every job kept, or only those a control started, newest first. */
+  jobs: (origin?: string) => call<Job[]>('GET', origin ? `/api/v1/jobs?origin=${encodeURIComponent(origin)}` : '/api/v1/jobs'),
   job: (id: string) => call<Job>('GET', `/api/v1/jobs/${encodeURIComponent(id)}`),
-  run: (path: string, words: string[]) => call<Job>('POST', '/api/v1/jobs', { path, words }),
+  run: (path: string, words: string[], origin?: string) => call<Job>('POST', '/api/v1/jobs', origin ? { path, words, origin } : { path, words }),
   cancel: (id: string) => call<void>('DELETE', `/api/v1/jobs/${encodeURIComponent(id)}`),
   /** Runs a command that only reads and waits for it, kept nowhere: how a page reads. */
   read: (path: string, words: string[]) => call<Job>('POST', '/api/v1/read', { path, words }),
@@ -907,7 +918,7 @@ export const teamApi = {
   bin: () => call<{ days: number; entries: { kind: 'run' | 'team'; name: string; team: string; binned: string; goes: string | null; unmerged: string[]; bytes: number }[] }>('GET', '/api/bin'),
   roles: () => call<{ roles: { role: string; model: string | null; runs: number; turns: number; cost: number; each: number; accepted: number; rejected: number; accepting: number | null; denials: number; refusals: number; seconds: number }[] }>('GET', '/api/roles'),
   /** Starts a run in the background: the command a sheet shows, watched for a few seconds so an early refusal comes back. */
-  start: (body: Record<string, unknown>) => answered<{ started: boolean; error: string | null }>('POST', '/api/start', body),
+  start: (body: Record<string, unknown>) => answered<{ started: boolean; error: string | null; runId?: string | null; jobId?: string | null }>('POST', '/api/start', body),
   prune: (body: Record<string, unknown>) => answered<{ cleared: boolean; error: string | null }>('POST', '/api/prune', body),
   stream: (run: string, node: string, after = 0) => call<{ node: string; total: number; steps: StreamStep[] }>('GET', runPath(run, `/stream/${encodeURIComponent(node)}?after=${after}`)),
   spent: (run: string) => call<{ nodes: { node: string; role: string; thinking: number; tools: number; writing: number; idle: number }[] }>('GET', runPath(run, '/spent')),

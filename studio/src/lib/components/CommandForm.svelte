@@ -14,6 +14,9 @@
   import { reveal } from '../reveal.svelte';
   import { lineFor, problemWith, readsWith, wordsFor } from '../commandLine';
   import { studio } from '../state.svelte';
+  import { followJob } from '../followJob.svelte';
+  import { originOf } from '../origin';
+  import { router } from '../router.svelte';
 
   interface Props {
     command: StudioCommand;
@@ -48,7 +51,6 @@
   let values = $state<Record<string, any>>({});
   let problem = $state<string | null>(null);
   let starting = $state(false);
-  let started = $state<string | null>(null);
 
   // A new command, or new values from the page, start the form again. By
   // what the preset says rather than which object it is: a page reading its
@@ -57,6 +59,11 @@
   const presetKey = $derived(JSON.stringify(preset));
   const commandPath = $derived(command.path);
 
+  // The job is found again by where it was started, not held here, so going
+  // to another page and coming back shows it still running, or how it ended.
+  const origin = $derived(originOf(router.route.page, commandPath, fixed.length ? JSON.stringify(fixed.map((name) => [name, preset[name] ?? null])) : null));
+  const followed = followJob(() => origin);
+
   $effect(() => {
     void commandPath;
     void presetKey;
@@ -64,7 +71,6 @@
     untrack(() => {
       values = { ...preset };
       problem = null;
-      started = null;
     });
   });
 
@@ -115,15 +121,10 @@
     problem = null;
 
     try {
-      const job = await commands.run(command.path, preview && !words.includes('--dry-run') ? [...words, '--dry-run'] : words);
+      const job = await commands.run(command.path, preview && !words.includes('--dry-run') ? [...words, '--dry-run'] : words, origin);
 
-      await studio.loadJobs();
-
-      if (onstarted) {
-        onstarted(job);
-      } else {
-        started = job.id;
-      }
+      await Promise.all([studio.loadJobs(), followed.refresh()]);
+      onstarted?.(job);
     } catch (error) {
       if (error instanceof SignedOut) {
         studio.signedOut = true;
@@ -229,7 +230,12 @@
     </div>
   </form>
 
-  {#if started}
-    <JobResult id={started} compact />
+  {#if followed.job && !onstarted}
+    {#key `${followed.job.id}:${followed.job.state}`}
+      <JobResult id={followed.job.id} compact />
+    {/key}
+    {#if followed.result}
+      <div class="ls-answers flush"><HaloButton label="Dismiss" size="small" cmd="hides this result · it stays in Activity" onpress={() => followed.dismiss()} /></div>
+    {/if}
   {/if}
 {/if}
