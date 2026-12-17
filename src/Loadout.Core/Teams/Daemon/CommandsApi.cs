@@ -147,7 +147,13 @@ public sealed class CommandJob
 
     private readonly TaskCompletionSource _settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    /// <summary>Completes once it has ended and how is written down.</summary>
+    /// <summary>Completes once it has ended.</summary>
+    /// <remarks>
+    /// Read after its state has changed from running, this is already
+    /// complete, which can be a moment before how it ended is written down:
+    /// the state is set first and the journal written after. Awaited while it
+    /// is still running, it completes only once the ending is written.
+    /// </remarks>
     public Task Settled => State == "running" ? _settled.Task : Task.CompletedTask;
 
     internal void Settle() => _settled.TrySetResult();

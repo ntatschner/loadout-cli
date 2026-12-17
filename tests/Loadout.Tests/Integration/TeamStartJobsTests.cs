@@ -73,6 +73,29 @@ public sealed class TeamStartJobsTests : IDisposable
         RunExists(started.Value.RunId).Should().BeTrue();
     }
 
+    /// <summary>
+    /// The job ends once the run has begun, and its own token goes with it,
+    /// but the run keeps going: stopping the daemon must still reach it.
+    /// </summary>
+    [Fact]
+    public async Task Stopping_the_daemon_reaches_a_run_whose_start_job_has_ended()
+    {
+        var sawStop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var commands = new WaitingCatalogue(_runs, sawStop);
+        using var daemon = new CancellationTokenSource();
+
+        var started = await DashboardActions.BeganAsync(
+            commands, TimeProvider.System, new StartRequest("docs-crew", "check the docs"),
+            TeamJobStubs.Output(), daemon.Token, _jobs, RunExists);
+
+        started.Succeeded.Should().BeTrue(started.Error);
+        _jobs.Find(started.Value!.JobId!)!.State.Should().Be("done");
+
+        await daemon.CancelAsync();
+
+        await sawStop.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
     [Fact]
     public async Task A_team_start_that_is_refused_is_a_failed_job_with_the_reason()
     {
@@ -193,6 +216,31 @@ internal sealed class ScriptedCatalogue(int code, bool keepsRunning = false, Fun
         }
 
         return code;
+    }
+}
+
+/// <summary>A run that writes its journal at once, then waits on its token and says when that is cancelled.</summary>
+internal sealed class WaitingCatalogue(string runs, TaskCompletionSource sawStop) : ICommandCatalogue
+{
+    public IReadOnlyList<CatalogueEntry> Commands => [];
+
+    public async Task<int> RunAsync(string path, IReadOnlyList<string> arguments, CancellationToken ct = default)
+    {
+        var id = arguments[arguments.ToList().IndexOf("--run-id") + 1];
+        Directory.CreateDirectory(Path.Combine(runs, id));
+        await File.WriteAllTextAsync(Path.Combine(runs, id, "journal.jsonl"), "{}\n", CancellationToken.None);
+
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(30), ct);
+        }
+        catch (OperationCanceledException)
+        {
+            sawStop.TrySetResult();
+            throw;
+        }
+
+        return 0;
     }
 }
 

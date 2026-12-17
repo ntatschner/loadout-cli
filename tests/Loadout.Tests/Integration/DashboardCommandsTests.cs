@@ -162,6 +162,34 @@ public sealed class DashboardCommandsTests : IAsyncLifetime
         (await EndedAsync(id)).GetProperty("state").GetString().Should().Be("cancelled");
     }
 
+    /// <summary>
+    /// A team start whose run exists is stopped from the run's own entry, and
+    /// the page is told so rather than told the cancel worked.
+    /// </summary>
+    [Fact]
+    public async Task Cancelling_a_team_job_whose_run_has_started_is_refused_with_a_conflict()
+    {
+        var release = new TaskCompletionSource();
+
+        var job = _server.Jobs!.Track("team-start", "team run", ["team", "run", "docs-crew"], origin: null, async (job, token) =>
+        {
+            job.Uncancellable = () => true;
+            await release.Task.WaitAsync(token);
+
+            return ("done", (int?)null, (string?)"20261210-2200-f54e");
+        });
+
+        var (status, text) = await SendAsync(HttpMethod.Delete, "/api/v1/jobs/" + job.Id);
+
+        status.Should().Be(HttpStatusCode.Conflict, text);
+        text.Should().Contain("Stop the run from its own entry");
+
+        release.SetResult();
+        await job.Settled.WaitAsync(TimeSpan.FromSeconds(5));
+
+        job.State.Should().Be("done", "the refused cancel left the job to end as its work said");
+    }
+
     [Theory]
     [InlineData("{\"path\":\"secret set\",\"words\":[\"anthropic/default\"]}", HttpStatusCode.Forbidden, "masked prompt")]
     [InlineData("{\"path\":\"memory find\",\"words\":[\"build\",\"--yes\"]}", HttpStatusCode.Forbidden, "no option")]

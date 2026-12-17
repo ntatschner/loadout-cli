@@ -461,7 +461,7 @@ internal static partial class DashboardActions
         {
             var (job, picked) = await TrackedAsync(
                 jobs, commands, time, "team-pickup", command, [.. arguments, "--non-interactive"],
-                action.Origin, action.Run, started: static () => true, begun: null, failure: code => ActFailure(action, command, code), output)
+                action.Origin, action.Run, started: static () => true, begun: null, failure: code => ActFailure(action, command, code), output, ct)
                 .ConfigureAwait(false);
 
             return job.State == "done"
@@ -771,7 +771,7 @@ internal static partial class DashboardActions
 
             var (job, code) = await TrackedAsync(
                 jobs, commands, time, "team-start", "team run", arguments, asking.Origin, runId,
-                started: Begun, begun: Begun, failure: exit => StartFailure(asking, exit), output)
+                started: Begun, begun: Begun, failure: exit => StartFailure(asking, exit), output, ct)
                 .ConfigureAwait(false);
 
             return job.State == "done"
@@ -821,14 +821,16 @@ internal static partial class DashboardActions
         Func<bool> started,
         Func<bool>? begun,
         Func<int, string> failure,
-        CommandOutput output)
+        CommandOutput output,
+        CancellationToken stopping)
     {
         var code = (int)ExitCode.GeneralFailure;
 
         var job = jobs.Track(kind, command, [.. command.Split(' '), .. arguments], origin, async (job, token) =>
         {
             job.Uncancellable = started;
-            code = await InBackgroundAsync(commands, time, command, arguments, output, token, begun).ConfigureAwait(false);
+            code = await InBackgroundAsync(commands, time, command, arguments, output, token, begun, stopping)
+                .ConfigureAwait(false);
 
             if (code == (int)ExitCode.Success)
             {
@@ -893,11 +895,14 @@ internal static partial class DashboardActions
         IReadOnlyList<string> arguments,
         CommandOutput output,
         CancellationToken ct,
-        Func<bool>? started = null)
+        Func<bool>? started = null,
+        CancellationToken stopping = default)
     {
         // Its own source, made now, because the token handed in may belong to
         // a job that is disposed of once it ends, while the command goes on.
-        var forCommand = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        // Linked to the daemon's stopping token as well, which outlives the
+        // job: a run the job started still ends when the daemon stops.
+        var forCommand = CancellationTokenSource.CreateLinkedTokenSource(ct, stopping);
 
         var running = Task.Run(
             async () =>
