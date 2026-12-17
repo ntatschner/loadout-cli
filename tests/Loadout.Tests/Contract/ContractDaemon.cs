@@ -191,7 +191,7 @@ internal sealed class ContractDaemon : IAsyncDisposable
         throw new TimeoutException($"The daemon wrote no address to {note} within thirty seconds.");
     }
 
-    private static async Task<string> StateAsync(LoadoutProcess loadout)
+    internal static async Task<string> StateAsync(LoadoutProcess loadout)
     {
         var doctor = await loadout.RunAsync("doctor", "--json");
 

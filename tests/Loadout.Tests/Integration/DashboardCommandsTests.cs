@@ -101,6 +101,36 @@ public sealed class DashboardCommandsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_job_carries_its_origin_and_the_list_filters_by_it()
+    {
+        var (first, text) = await SendAsync(HttpMethod.Post, "/api/v1/jobs",
+            "{\"path\":\"memory find\",\"words\":[\"build\"],\"origin\":\"memory/find/build\"}");
+
+        first.Should().Be(HttpStatusCode.Accepted, text);
+        JsonDocument.Parse(text).RootElement.GetProperty("origin").GetString().Should().Be("memory/find/build");
+
+        await SendAsync(HttpMethod.Post, "/api/v1/jobs", "{\"path\":\"memory find\",\"words\":[\"other\"],\"origin\":\"ideas/refine\"}");
+        await SendAsync(HttpMethod.Post, "/api/v1/jobs", "{\"path\":\"memory find\",\"words\":[\"none\"]}");
+
+        var (_, list) = await SendAsync(HttpMethod.Get, "/api/v1/jobs?origin=" + Uri.EscapeDataString("memory/find/build"));
+        var listed = JsonDocument.Parse(list).RootElement;
+
+        listed.GetArrayLength().Should().Be(1, "only the job that control started is its own");
+        listed[0].GetProperty("origin").GetString().Should().Be("memory/find/build");
+        listed[0].GetProperty("kind").GetString().Should().Be("command");
+    }
+
+    [Fact]
+    public async Task The_line_a_job_shows_has_secrets_taken_out()
+    {
+        var (status, text) = await SendAsync(HttpMethod.Post, "/api/v1/jobs", $"{{\"path\":\"memory find\",\"words\":[\"{GitHubTokenShape}\"]}}");
+
+        status.Should().Be(HttpStatusCode.Accepted, text);
+        JsonDocument.Parse(text).RootElement.GetProperty("line").GetString().Should().NotContain(GitHubTokenShape);
+        _commands.Started.Single().Should().Contain(GitHubTokenShape, "the command is still handed the word as it was typed");
+    }
+
+    [Fact]
     public async Task A_failed_command_is_a_failed_job_with_its_exit_code()
     {
         _commands.Next = new StubProcessLauncher.StubPipedProcess(string.Empty, exitCode: 4, error: "no such topic");
