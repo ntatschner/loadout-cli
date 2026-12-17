@@ -446,8 +446,13 @@ public sealed class DashboardServer : IDisposable
     /// rest. Nothing here knows what a team is, whether the project exists or
     /// what an autonomy is, which is why the page cannot be wrong about them
     /// in a way the terminal would not be.
+    /// <para>
+    /// What comes back on success is the id the run was started with, chosen
+    /// before it started, so the page can link to the run at once, and the
+    /// job that followed the start where one was kept.
+    /// </para>
     /// </remarks>
-    public Func<StartRequest, CancellationToken, Task<OperationResult>>? Begin { get; set; }
+    public Func<StartRequest, CancellationToken, Task<OperationResult<TeamStarted>>>? Begin { get; set; }
 
     /// <summary>
     /// What there is to start, or null where nothing can say.
@@ -465,7 +470,7 @@ public sealed class DashboardServer : IDisposable
     /// nothing can.
     /// </summary>
     /// <remarks>
-    /// The same shape as <see cref="Begin"/>, and set by the same things. A
+    /// Set by the same things as <see cref="Begin"/>. A
     /// page that can start a run should be able to write the team it wants to
     /// run, because the alternative is what happened: somebody read the start
     /// form as the way to make one.
@@ -824,7 +829,8 @@ public sealed class DashboardServer : IDisposable
         Texts(asked, "checks"),
         Texts(asked, "followUps"),
         Text(asked, "role"),
-        Text(asked, "rule"));
+        Text(asked, "rule"),
+        Text(asked, "origin"));
 
     /// <summary>A list of strings out of a request body, in order, or null where it sent none.</summary>
     private static IReadOnlyList<string>? Texts(JsonElement? body, string name) =>
@@ -3965,14 +3971,20 @@ public sealed class DashboardServer : IDisposable
 
         var done = await Begin(asking, ct).ConfigureAwait(false);
 
+        // One shape either way, so the page reads the same fields whatever
+        // happened. A server that keeps no jobs answers a null job id.
         await WriteAsync(
             context,
             done.Succeeded ? 202 : 400,
             "application/json; charset=utf-8",
             JsonSerializer.Serialize(
-                done.Succeeded
-                    ? new { started = true, error = (string?)null }
-                    : new { started = false, error = done.Error },
+                new
+                {
+                    started = done.Succeeded,
+                    error = done.Succeeded ? null : done.Error,
+                    runId = done.Succeeded ? done.Value!.RunId : null,
+                    jobId = done.Succeeded ? done.Value!.JobId : null,
+                },
                 Json)).ConfigureAwait(false);
     }
 

@@ -4,8 +4,11 @@ using Loadout.Core.Instructions;
 using Loadout.Core.Teams;
 using Loadout.Agents.Teams;
 using Loadout.Models.Configuration;
+using Loadout.Models.Platform;
 using Loadout.Models.Projects;
 using Loadout.Models.Teams;
+using Loadout.Platform.Linux;
+using Loadout.Tests.Fakes;
 using Xunit;
 
 namespace Loadout.Tests.Unit;
@@ -198,5 +201,59 @@ public sealed class TeamRequestTests
         TeamRunCommand.Requesting(
                 "demo", Team(), Specialists(), Settings(), "supervised", TeamCeiling.Nothing, null, null)
             .OnTimeout.Should().BeNull("neither said, so the runner's own default applies");
+    }
+
+    /// <summary>
+    /// An id given with --run-id that names a run already there is refused, so
+    /// a second run never writes into the first's journal. One of the right
+    /// form that names nothing yet is accepted, which is what makes the refusal
+    /// about the run existing rather than about the id.
+    /// </summary>
+    [Fact]
+    public void Run_id_that_names_an_existing_run_is_refused()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "loadout-runid-" + Guid.NewGuid().ToString("N"));
+
+        try
+        {
+            var paths = new LinuxPaths(
+                new FakeEnvironmentProvider(
+                    Path.Combine(root, "home"),
+                    new Dictionary<string, string>
+                    {
+                        ["XDG_CONFIG_HOME"] = Path.Combine(root, "config"),
+                        ["XDG_DATA_HOME"] = Path.Combine(root, "data"),
+                        ["XDG_STATE_HOME"] = Path.Combine(root, "state"),
+                        ["XDG_CACHE_HOME"] = Path.Combine(root, "cache"),
+                    }),
+                new NoOpFilePermissions(),
+                new HostPlatform(
+                    HostOperatingSystem.Linux,
+                    System.Runtime.InteropServices.Architecture.X64,
+                    "test",
+                    "TEST"));
+
+            Directory.CreateDirectory(Path.Combine(paths.Paths.State, "teams", "runs", "20261210-2200-f54e"));
+
+            TeamRunCommand.RunIdRejection(paths, "20261210-2200-f54e")
+                .Should().Contain("already a run called 20261210-2200-f54e");
+
+            TeamRunCommand.RunIdRejection(paths, "20261210-2201-a1b2")
+                .Should().BeNull("an id of the right form that names no run is the daemon's to give");
+
+            TeamRunCommand.RunIdRejection(paths, "not-an-id")
+                .Should().Contain("is not a run id");
+
+            // The same form the daemon makes, hex after the time, and no wider.
+            TeamRunCommand.RunIdRejection(paths, "20261210-2200-zzzz")
+                .Should().Contain("is not a run id");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
     }
 }

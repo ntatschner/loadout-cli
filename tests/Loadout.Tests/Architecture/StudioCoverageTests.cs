@@ -127,6 +127,15 @@ public sealed partial class StudioCoverageTests
         }
     }
 
+    /// <summary>
+    /// Refused options no page ever offers as a terminal line, because nobody
+    /// types them: they are hidden from help and passed only by the daemon.
+    /// </summary>
+    private static readonly HashSet<string> NeverShown = new(StringComparer.Ordinal)
+    {
+        "team run --run-id",
+    };
+
     [Fact]
     public void Every_refused_option_is_explained_in_its_own_words()
     {
@@ -141,7 +150,7 @@ public sealed partial class StudioCoverageTests
 
         foreach (var (path, options) in StudioCoverage.Refused)
         {
-            foreach (var (option, why) in options)
+            foreach (var (option, why) in options.Where(one => !NeverShown.Contains(path + " " + one.Key)))
             {
                 sources.Should().Contain(why, $"Studio shows '{path} {option}' as a line for a terminal, with the reason StudioCoverage gives");
             }
