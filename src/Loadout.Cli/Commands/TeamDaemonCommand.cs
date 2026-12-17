@@ -1564,13 +1564,17 @@ public sealed class TeamDaemonCommand : AsyncCommand<TeamDaemonCommand.Settings>
     /// <c>dashboard</c> draws the same form and answered it with "this
     /// server does not start runs".
     /// </remarks>
-    internal Task<OperationResult<string>> BeganAsync(
+    internal Task<OperationResult<TeamStarted>> BeganAsync(
         StartRequest asking,
         CommandOutput output,
         CancellationToken ct) =>
         Holding() is { } held
-            ? Task.FromResult(OperationResult<string>.Fail(held, ExitCode.PolicyViolation))
-            : DashboardActions.BeganAsync(_commands, _time, asking, output, ct);
+            ? Task.FromResult(OperationResult<TeamStarted>.Fail(held, ExitCode.PolicyViolation))
+            : DashboardActions.BeganAsync(_commands, _time, asking, output, ct, Jobs, RunExists);
+
+    /// <summary>Whether a run has begun: its journal exists.</summary>
+    private bool RunExists(string runId) =>
+        File.Exists(Path.Combine(_journal.DirectoryOf(runId), "journal.jsonl"));
 
     /// <summary>
     /// Why nothing new may start now, or null when it may: the daemon has
@@ -1623,7 +1627,7 @@ public sealed class TeamDaemonCommand : AsyncCommand<TeamDaemonCommand.Settings>
         RunAction action,
         CommandOutput output,
         CancellationToken ct) =>
-        DashboardActions.RanAsync(_commands, _time, action, output, ct);
+        DashboardActions.RanAsync(_commands, _time, action, output, ct, Jobs);
 
     /// <summary>Whether triggers were switched on when this daemon started.</summary>
     private readonly bool _triggering;

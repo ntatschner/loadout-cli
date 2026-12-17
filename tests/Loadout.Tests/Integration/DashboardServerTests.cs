@@ -1494,7 +1494,7 @@ public sealed class DashboardServerTests : IAsyncLifetime
         {
             asked = asking;
 
-            return Task.FromResult(OperationResult<string>.Ok("20261210-2200-f54e"));
+            return Task.FromResult(OperationResult<TeamStarted>.Ok(new TeamStarted("20261210-2200-f54e")));
         };
 
         _server.Owns = true;
@@ -2372,7 +2372,7 @@ public sealed class DashboardServerTests : IAsyncLifetime
         {
             asked = request;
 
-            return Task.FromResult(OperationResult<string>.Ok("20261210-2200-f54e"));
+            return Task.FromResult(OperationResult<TeamStarted>.Ok(new TeamStarted("20261210-2200-f54e")));
         };
 
         var answer = await StartAsync(
@@ -2398,7 +2398,7 @@ public sealed class DashboardServerTests : IAsyncLifetime
     [Fact]
     public async Task Starting_a_team_answers_with_the_run_s_id_and_its_job()
     {
-        _server.Begin = (_, _) => Task.FromResult(OperationResult<string>.Ok("20261210-2200-f54e"));
+        _server.Begin = (_, _) => Task.FromResult(OperationResult<TeamStarted>.Ok(new TeamStarted("20261210-2200-f54e")));
 
         var answer = await StartAsync("""{"team":"docs-crew","goal":"go"}""");
 
@@ -2412,10 +2412,36 @@ public sealed class DashboardServerTests : IAsyncLifetime
         body.RootElement.GetProperty("error").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
+    /// <summary>
+    /// The control's key, sent with the start, reaches the job the start
+    /// became, through the server, the request and the actions that type the
+    /// command - the path a field was dropped on four times before.
+    /// </summary>
+    [Fact]
+    public async Task The_origin_a_start_was_sent_with_reaches_its_job()
+    {
+        var jobs = new CommandJobs(new NoStudioCommands(), TimeProvider.System);
+
+        _server.Begin = (asking, ct) => Loadout.Cli.Commands.DashboardActions.BeganAsync(
+            new ScriptedCatalogue(0), TimeProvider.System, asking, TeamJobStubs.Output(), ct, jobs, _ => true);
+
+        var answer = await StartAsync("""{"team":"docs-crew","goal":"go","origin":"teams/start/docs-crew"}""");
+
+        answer.StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+        using var body = JsonDocument.Parse(await answer.Content.ReadAsStringAsync());
+
+        var jobId = body.RootElement.GetProperty("jobId").GetString();
+
+        jobId.Should().NotBeNullOrEmpty();
+        jobs.Find(jobId!)!.Origin.Should().Be("teams/start/docs-crew");
+        jobs.Find(jobId!)!.RunId.Should().Be(body.RootElement.GetProperty("runId").GetString());
+    }
+
     [Fact]
     public async Task Starting_a_team_needs_the_token()
     {
-        _server.Begin = (_, _) => Task.FromResult(OperationResult<string>.Ok("20261210-2200-f54e"));
+        _server.Begin = (_, _) => Task.FromResult(OperationResult<TeamStarted>.Ok(new TeamStarted("20261210-2200-f54e")));
 
         (await StartAsync("""{"team":"docs-crew","goal":"go"}""", withToken: false))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
@@ -2426,7 +2452,7 @@ public sealed class DashboardServerTests : IAsyncLifetime
     {
         // A link somebody could be sent, or a page could prefetch, must not
         // start something that spends money.
-        _server.Begin = (_, _) => Task.FromResult(OperationResult<string>.Ok("20261210-2200-f54e"));
+        _server.Begin = (_, _) => Task.FromResult(OperationResult<TeamStarted>.Ok(new TeamStarted("20261210-2200-f54e")));
 
         (await GetAsync("/api/start")).StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
     }
@@ -2440,7 +2466,7 @@ public sealed class DashboardServerTests : IAsyncLifetime
         {
             typed = true;
 
-            return Task.FromResult(OperationResult<string>.Ok("20261210-2200-f54e"));
+            return Task.FromResult(OperationResult<TeamStarted>.Ok(new TeamStarted("20261210-2200-f54e")));
         };
 
         (await StartAsync("""{"team":"docs-crew","goal":"   "}""")).StatusCode
@@ -2455,7 +2481,7 @@ public sealed class DashboardServerTests : IAsyncLifetime
         // Nothing here knows what a team is. Whether that one exists is the
         // command line's question, and its answer is the useful one.
         _server.Begin = (_, _) => Task.FromResult(
-            OperationResult<string>.Fail("There is no team called 'docs-crew'. Run: loadout team list"));
+            OperationResult<TeamStarted>.Fail("There is no team called 'docs-crew'. Run: loadout team list"));
 
         var answer = await StartAsync("""{"team":"docs-crew","goal":"go"}""");
 

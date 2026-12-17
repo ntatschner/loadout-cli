@@ -138,6 +138,20 @@ public sealed class CommandJob
     /// <summary>Cancels the work of a job with no process of its own.</summary>
     internal CancellationTokenSource? Stopping { get; init; }
 
+    /// <summary>
+    /// Asked when somebody cancels it: while this answers true, the job is not
+    /// cancelled. A team start sets it once the run exists, because from then
+    /// on the run is stopped from its own entry, not from the job that started it.
+    /// </summary>
+    public Func<bool>? Uncancellable { get; set; }
+
+    private readonly TaskCompletionSource _settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Completes once it has ended and how is written down.</summary>
+    public Task Settled => State == "running" ? _settled.Task : Task.CompletedTask;
+
+    internal void Settle() => _settled.TrySetResult();
+
     /// <summary>Where it is written down, or null when it is kept in memory only.</summary>
     internal JobJournal? Journal { get; set; }
 
@@ -428,6 +442,7 @@ public sealed class CommandJobs
         }
 
         Interlocked.Increment(ref _stamp);
+        job.Settle();
     }
 
     private bool WroteEnding(JobJournal journal, CommandJob job)
@@ -557,9 +572,15 @@ public sealed class CommandJobs
     }
 
     /// <summary>Stops a running job and what it started.</summary>
+    /// <returns>False when there is nothing running by that id, or the job refuses: see <see cref="CommandJob.Uncancellable"/>.</returns>
     public bool Cancel(string id)
     {
         if (Find(id) is not { State: "running" } job)
+        {
+            return false;
+        }
+
+        if (job.Uncancellable?.Invoke() == true)
         {
             return false;
         }
@@ -961,7 +982,14 @@ internal static class CommandsApi
                     return;
                 }
 
-                jobs.Cancel(id);
+                if (!jobs.Cancel(id) && job is { State: "running", Uncancellable: { } refuses } && refuses())
+                {
+                    await DashboardServer.WriteAsync(context, 409, "text/plain; charset=utf-8",
+                        "That run has started, so this job cannot be cancelled. Stop the run from its own entry.").ConfigureAwait(false);
+
+                    return;
+                }
+
                 context.Response.StatusCode = 204;
                 context.Response.Close();
 

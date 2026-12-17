@@ -111,7 +111,7 @@ public sealed class DaemonStartsWorkTests
             "--rounds", "3",
             "--autonomy", "supervised",
             "--non-interactive",
-            "--run-id", answered.Value);
+            "--run-id", answered.Value!.RunId);
 
         held.Release();
     }
@@ -136,8 +136,8 @@ public sealed class DaemonStartsWorkTests
         await held.Asked();
 
         answered.Succeeded.Should().BeTrue(answered.Error);
-        answered.Value.Should().MatchRegex(@"^\d{8}-\d{4}-[0-9a-f]{4}$");
-        held.Arguments.Should().ContainInOrder("--run-id", answered.Value!);
+        answered.Value!.RunId.Should().MatchRegex(@"^\d{8}-\d{4}-[0-9a-f]{4}$");
+        held.Arguments.Should().ContainInOrder("--run-id", answered.Value!.RunId);
 
         held.Release();
     }

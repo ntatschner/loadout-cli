@@ -448,10 +448,11 @@ public sealed class DashboardServer : IDisposable
     /// in a way the terminal would not be.
     /// <para>
     /// What comes back on success is the id the run was started with, chosen
-    /// before it started, so the page can link to the run at once.
+    /// before it started, so the page can link to the run at once, and the
+    /// job that followed the start where one was kept.
     /// </para>
     /// </remarks>
-    public Func<StartRequest, CancellationToken, Task<OperationResult<string>>>? Begin { get; set; }
+    public Func<StartRequest, CancellationToken, Task<OperationResult<TeamStarted>>>? Begin { get; set; }
 
     /// <summary>
     /// What there is to start, or null where nothing can say.
@@ -3970,8 +3971,7 @@ public sealed class DashboardServer : IDisposable
         var done = await Begin(asking, ct).ConfigureAwait(false);
 
         // One shape either way, so the page reads the same fields whatever
-        // happened. The job that will follow the start is not made yet, so
-        // its id is null until it is.
+        // happened. A server that keeps no jobs answers a null job id.
         await WriteAsync(
             context,
             done.Succeeded ? 202 : 400,
@@ -3981,8 +3981,8 @@ public sealed class DashboardServer : IDisposable
                 {
                     started = done.Succeeded,
                     error = done.Succeeded ? null : done.Error,
-                    runId = done.Succeeded ? done.Value : null,
-                    jobId = (string?)null,
+                    runId = done.Succeeded ? done.Value!.RunId : null,
+                    jobId = done.Succeeded ? done.Value!.JobId : null,
                 },
                 Json)).ConfigureAwait(false);
     }
