@@ -70,8 +70,10 @@ somebody choosing it, and only the second gets past the refusal.
 A run is also refused before it starts anything when the repository pins a .NET
 SDK in `global.json` that this machine does not have, naming the version and
 what is installed. Its nodes would otherwise find out by failing to build, then
-restore with whatever SDK there is and leave every lock file changed. A dry run
-says so and carries on describing.
+restore with whatever SDK there is and leave every lock file changed. A run
+picked up again is checked in its nodes' own worktrees as well, because that is
+where they carry on building. A worktree made from an older `main` can pin an
+SDK the checkout no longer does. A dry run says so and carries on describing.
 
 **Nodes that may run together do.** A node says how many instances may run at
 once, and whether each gets its own git worktree. Briefing stays sequential,

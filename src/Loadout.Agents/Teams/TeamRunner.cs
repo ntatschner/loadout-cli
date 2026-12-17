@@ -639,7 +639,7 @@ public sealed partial class TeamRunner : ITeamRunner
 
         _watchAsks = new WatchAsksStep(time);
         _workers = new StartWorkersStep(sessions, new ReviewTreeStep(projects, git), fold, git);
-        _open = new OpenRunStep(paths, time, lifetime, projects, sessions, declare, sdks);
+        _open = new OpenRunStep(paths, time, lifetime, projects, sessions, declare, sdks, git);
         _limits = new RoundLimitsStep(time, ownership);
         var integrate = new IntegrateStep(projects, git, paths);
         _leadReport = new LeadReportStep(sessions, integrate);
