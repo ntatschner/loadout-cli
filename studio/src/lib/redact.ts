@@ -16,10 +16,11 @@ const PLACEHOLDER = '[redacted]';
 /** How much of a text is kept and read: the last 64 KiB, counted in characters. */
 export const KEPT = 64 * 1024;
 
-// A quoted value taken whole, or else everything up to the next whitespace.
+// A quoted value taken whole, or else everything up to the next whitespace or
+// double quote, with a backslash and the character after it kept together.
 // An unclosed quote runs to the end of its line; inside either quote, an
 // escaped quote (\" `" "" and \' `' '') is part of the value.
-const VALUE = String.raw`(?:"(?:\\"|` + '`' + String.raw`"|""|[^"\r\n])*"?|'(?:\\'|` + '`' + String.raw`'|''|[^'\r\n])*'?|\S+)`;
+const VALUE = String.raw`(?:"(?:\\"|` + '`' + String.raw`"|""|[^"\r\n])*"?|'(?:\\'|` + '`' + String.raw`'|''|[^'\r\n])*'?|(?:\\\S|[^\s"])+)`;
 
 const URL_CREDENTIALS = /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)[^/\s:@]+:[^/\s@]+@/g;
 
