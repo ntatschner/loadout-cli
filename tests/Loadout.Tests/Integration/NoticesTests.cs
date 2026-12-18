@@ -362,6 +362,25 @@ public sealed class NoticesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_run_that_spent_its_budget_long_ago_is_not_said_by_a_daemon_that_starts_later()
+    {
+        // A daemon started today, meeting a run that ran out of money two
+        // hours ago, has nobody to tell anything new.
+        var notices = Made();
+        var run = Waiting() with
+        {
+            BudgetUsd = 1m,
+            CostUsd = 1.02m,
+            Rounds = 3,
+            Finished = Noon.AddHours(-2),
+            Ended = "budget spent: 1.02 of 1.00 USD",
+        };
+
+        (await notices.SayAsync([run], NoticeKind.Slack, null, _address, _ => "link", Noon)).Should().Be(0);
+        Received().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_run_whose_process_has_gone_is_said_once_as_not_responding()
     {
         var notices = Made();
@@ -370,13 +389,17 @@ public sealed class NoticesTests : IAsyncLifetime
 
         for (var look = 0; look < 3; look++)
         {
+            // Loadout's own shape, so the title can be read on its own.
             await notices.SayAsync(
-                [run], NoticeKind.Slack, null, _address, _ => "link", Noon.AddMinutes(look), default, null, _ => gone);
+                [run], NoticeKind.Generic, null, _address, _ => "link", Noon.AddMinutes(look), default, null, _ => gone);
         }
 
-        Received().Should().ContainSingle()
-            .Which.Should().Contain("not responding")
-            .And.NotContain("spending too fast");
+        var body = Received().Should().ContainSingle().Subject;
+        using var json = System.Text.Json.JsonDocument.Parse(body);
+        var title = json.RootElement.GetProperty("title").GetString();
+
+        title.Should().Contain("not responding").And.NotContain("spending");
+        body.Should().Contain("4242", "it says which process it was");
     }
 
     [Fact]

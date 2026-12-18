@@ -166,6 +166,8 @@ public static class EventRecorder
                 AttentionKind.GoingNowhere => (EventKinds.GoingNowhere, EventLevels.Problem),
                 AttentionKind.Quiet => (EventKinds.Quiet, EventLevels.Problem),
 
+                // Only reached once liveness is passed to RunAttention.For,
+                // which this call does not do yet, so today it never fires.
                 // Filed with the silences rather than as a kind of its own,
                 // which Studio's feed would not know is a reason that clears.
                 // Its key has no node in it, so it never merges with one.

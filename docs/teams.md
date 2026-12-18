@@ -2126,9 +2126,11 @@ post into that channel as you.
 what nothing will move on without you:
 
 - **A run has stopped to ask.** One notice per question.
-- **A run is not responding.** The process that ran it has gone, so nothing
-  will ever end it. The notice is titled "not responding" and says which
-  process it was.
+- **A run is not responding.** Either the process that ran it has gone, so
+  nothing will ever end it, or it has written nothing for a long time and is
+  from a build that kept no owner, so it may have stopped. The notice is
+  titled "not responding". Where the process is known, it says which one it
+  was; where it is not, it says how long the run has been silent.
 - **A run spent its budget and stopped.** One notice, worded as the Blocked
   section words its suggestion: what it spent, of what, over how many rounds.
   It goes out within an hour of the run ending, so a daemon that starts later
