@@ -12,6 +12,7 @@ import QuietList from './QuietList.svelte';
 import RunBoard from './RunBoard.svelte';
 import TermDeck from './TermDeck.svelte';
 import type { DeckSession, PaneHandle } from '../modes';
+import type { ActivityEntry } from '../activity';
 
 // The dividers watch their grid's size, which jsdom has no layout to give.
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
@@ -65,6 +66,43 @@ describe('ModeBar', () => {
     render(ModeBar, { mode: 'minimal' });
 
     expect(screen.getByText('nothing waiting on you')).toBeTruthy();
+  });
+
+  describe('activity', () => {
+    const entry: ActivityEntry = {
+      id: 'job:j1', kind: 'job', title: 'doctor', state: 'running', startedAt: '2026-12-17T10:00:00Z',
+      href: '#activity/job/j1', from: 'settings', origin: 'settings/doctor', stop: { kind: 'cancel-job', id: 'j1', label: 'Cancel' },
+    };
+
+    for (const mode of ['default', 'teams', 'minimal', 'terminals', 'pure']) {
+      for (const compact of [false, true]) {
+        it(`is there in ${mode}${compact ? ', compact,' : ''} with the count, at nothing running too`, () => {
+          const { unmount } = render(ModeBar, { mode, compact, running: 3 });
+          expect(screen.getByRole('button', { name: 'Activity: 3 running' }).textContent).toContain('3');
+          unmount();
+
+          render(ModeBar, { mode, compact, running: 0 });
+          expect(screen.getByRole('button', { name: 'Activity: 0 running' })).toBeTruthy();
+        });
+      }
+    }
+
+    it('opens a panel with the entry and See all, and Escape closes it and gives the button the keyboard back', async () => {
+      render(ModeBar, { mode: 'default', running: 1, activity: [entry] });
+      const button = screen.getByRole('button', { name: 'Activity: 1 running' });
+      expect(screen.queryByRole('dialog', { name: 'Activity' })).toBeNull();
+
+      await fireEvent.click(button);
+      const panel = screen.getByRole('dialog', { name: 'Activity' });
+      expect(button.getAttribute('aria-expanded')).toBe('true');
+      expect(panel.contains(document.activeElement)).toBe(true);
+      expect(screen.getByRole('link', { name: 'See all' }).getAttribute('href')).toBe('#activity');
+      expect(screen.getByRole('link', { name: /doctor/ }).getAttribute('href')).toBe('#activity/job/j1');
+
+      await fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' });
+      expect(screen.queryByRole('dialog', { name: 'Activity' })).toBeNull();
+      expect(document.activeElement).toBe(button);
+    });
   });
 });
 

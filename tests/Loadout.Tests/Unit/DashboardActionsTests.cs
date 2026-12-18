@@ -116,6 +116,18 @@ public sealed class DashboardActionsTests
         action.Budget.Should().Be("40");
     }
 
+    /// <summary>
+    /// The control that asked for a pick-up names itself, so it can find its
+    /// job again after the page is left and come back to.
+    /// </summary>
+    [Fact]
+    public void The_page_s_origin_is_read_by_name()
+    {
+        using var body = System.Text.Json.JsonDocument.Parse("""{"origin":"teams/pickup/20261210-2200-f54e"}""");
+
+        DashboardServer.ActionFrom(Run, "pickup", body.RootElement).Origin.Should().Be("teams/pickup/20261210-2200-f54e");
+    }
+
     [Fact]
     public async Task A_pick_up_refused_for_unanswered_questions_says_to_answer_them()
     {

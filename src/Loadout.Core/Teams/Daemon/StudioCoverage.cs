@@ -401,7 +401,7 @@ public static class StudioCoverage
     /// <summary>
     /// Options Studio never passes, by command, with why. Each is an
     /// agreement that has to be made in a terminal, on a command whose other
-    /// uses are fine from the page.
+    /// uses are fine from the page, or a value only the daemon chooses.
     /// </summary>
     public static IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Refused { get; } =
         new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal)
@@ -409,6 +409,10 @@ public static class StudioCoverage
             ["tools verify"] = new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["--agree"] = "agreeing to a tool's tests is made in a terminal on purpose",
+            },
+            ["team run"] = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["--run-id"] = "the daemon chooses it",
             },
         };
 }

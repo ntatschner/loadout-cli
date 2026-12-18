@@ -123,6 +123,10 @@ namespace Loadout.Agents.Teams;
 /// For such a run, that the person chose to carry on without answering, which
 /// the lead is told rather than left to find the same questions again.
 /// </param>
+/// <param name="RunId">
+/// The id the run is to have, chosen by whatever started it, or null for one
+/// the run makes. Ignored when resuming, which keeps the resumed run's id.
+/// </param>
 public sealed record TeamRunRequest(
     string ProjectHandle,
     TeamDefinition Team,
@@ -152,6 +156,7 @@ public sealed record TeamRunRequest(
     string? Follows = null,
     IReadOnlyList<ResumeAnswer>? ResumeAnswers = null,
     bool WithoutAnswers = false,
+    string? RunId = null,
     IReadOnlyList<string>? Allow = null);
 
 /// <summary>

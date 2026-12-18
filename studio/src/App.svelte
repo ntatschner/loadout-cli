@@ -43,6 +43,9 @@
   import { tokens } from './lib/glyphs';
   import type { RailPage } from './lib/types';
   import ModeBar from './lib/components/ModeBar.svelte';
+  import Activity from './pages/Activity.svelte';
+  import { activityOf, runningCount, type ActivityEntry } from './lib/activity';
+  import { stop as stopRun } from './lib/teamsAct';
   import FieldMap from './lib/components/FieldMap.svelte';
   import { resolveBackdrop } from './lib/backdrop';
   import Quiet from './pages/Quiet.svelte';
@@ -89,6 +92,27 @@
   const ideaCount = $derived(studio.lines.filter((line) => line.kind === 'idea').length);
   const ideaWaiting = $derived(studio.waiting.filter((line) => line.kind === 'idea').length);
 
+  // Everything doing work, for the ModeBar's Activity button and its page.
+  const activityInput = $derived({ jobs: studio.jobs, runs: studio.runs, sessions: studio.sessions, busy: studio.busy, ideas: studio.ideas });
+  const activity = $derived(activityOf(activityInput, studio.now));
+  const activityRunning = $derived(runningCount(activityInput));
+
+  function stopEntry(entry: ActivityEntry) {
+    const stop = entry.stop;
+    if (!stop) {
+      return;
+    }
+
+    if (stop.kind === 'cancel-job') {
+      void studio.perform(() => commands.cancel(stop.id), 'Cancelled', `stops job ${stop.id}`, () => studio.loadJobs());
+    } else if (stop.kind === 'stop-run') {
+      void stopRun(stop.id);
+    } else {
+      const session = studio.sessions.find((one) => one.id === stop.id);
+      if (session) void studio.stopSession(session);
+    }
+  }
+
   const pages: RailPage[] = $derived([
     { key: 'home', name: 'Home', fact: studio.waiting.length ? `${studio.waiting.length} waiting on you` : 'all calm', need: studio.waiting.length > 0 },
     { key: 'sessions', name: 'Sessions', fact: `${running} running`, need: false },
@@ -99,7 +123,8 @@
     { key: 'context', name: 'Context', fact: 'what a session reads' },
     { key: 'spend', name: 'Spend', fact: studio.spentMonth === null ? 'tokens and cost' : `${tokens(studio.spentMonth)} tokens this month` },
     { key: 'projects', name: 'Projects', fact: '' },
-    { key: 'commands', name: 'Commands', fact: studio.jobs.some((job) => job.state === 'running') ? `${studio.jobs.filter((job) => job.state === 'running').length} running` : 'everything else' },
+    { key: 'commands', name: 'Commands', fact: 'everything else' },
+    { key: 'activity', name: 'Activity', fact: activityRunning ? `${activityRunning} running` : 'nothing running' },
     { key: 'settings', name: 'Settings', fact: studio.update?.pending ? 'update pending' : studio.update?.isNewer ? `${studio.update.available} available` : '' },
     { key: 'about', name: 'About', fact: studio.about?.version ?? '' },
   ]);
@@ -336,7 +361,7 @@
   </SideRail>
 
   <div id="modebar">
-    <ModeBar mode={studio.mode} onmode={(mode) => studio.setMode(mode as typeof studio.mode)} onsearch={() => (palette = true)} waiting={modeWaiting} onwaiting={goWaiting} />
+    <ModeBar mode={studio.mode} onmode={(mode) => studio.setMode(mode as typeof studio.mode)} onsearch={() => (palette = true)} waiting={modeWaiting} onwaiting={goWaiting} {activity} running={activityRunning} onstop={stopEntry} />
   </div>
 
   <main id="main" class="page" tabindex="-1">
@@ -435,6 +460,8 @@
       <Events query={router.route.query ?? ''} />
     {:else if router.route.page === 'commands'}
       <Commands rest={router.route.rest} onlaunch={() => openLaunch()} />
+    {:else if router.route.page === 'activity'}
+      <Activity rest={router.route.rest} onstop={stopEntry} />
     {:else if router.route.page === 'about'}
       <About />
     {:else}

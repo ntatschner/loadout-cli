@@ -1440,7 +1440,7 @@ public sealed class TeamLogCommand : AsyncCommand<TeamLogCommand.Settings>
 [Description("Run a team against a project, with a goal. --dry-run shows the lead's launch and starts nothing.")]
 [CommandMeta(CommandCategory.Start,
     Intent = "team run orchestrate agents swarm autonomous goal", Mutates = true, Example = "loadout team run iterating-project \"Add --since to loadout usage\"")]
-public sealed class TeamRunCommand : AsyncCommand<TeamRunCommand.Settings>
+public sealed partial class TeamRunCommand : AsyncCommand<TeamRunCommand.Settings>
 {
     private readonly ITeamRunner _runner;
     private readonly IPlatformPaths _paths;
@@ -1664,7 +1664,48 @@ public sealed class TeamRunCommand : AsyncCommand<TeamRunCommand.Settings>
             "Carry on from a run that ended short of its done-when. The lead is told how it ended, what stopped it "
             + "and what was decided about it, and the two runs are linked. 'team blocked resolve' passes this for you.")]
         public string? Follows { get; init; }
+
+        /// <summary>The id the run is to have, chosen by whatever started it.</summary>
+        /// <remarks>
+        /// Hidden because nobody types it: the daemon chooses one before it
+        /// starts the run, so the page that asked can link to the run before
+        /// the run has written anything.
+        /// </remarks>
+        [CommandOption("--run-id <ID>", IsHidden = true)]
+        [Description("The id the run is to have, as yyyyMMdd-HHmm-xxxx. The daemon chooses it; a run that names an existing one is refused.")]
+        public string? RunId { get; init; }
     }
+
+    /// <summary>
+    /// Why an id given with <c>--run-id</c> cannot be used, or null when it can.
+    /// </summary>
+    /// <remarks>
+    /// The form is the one a run makes for itself, so the id is a directory
+    /// name and sorts with the rest. An id that names a run already there is
+    /// refused rather than reused: a second run writing into the first's
+    /// journal would leave neither readable.
+    /// </remarks>
+    internal static string? RunIdRejection(IPlatformPaths paths, string? runId)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+
+        if (runId is null)
+        {
+            return null;
+        }
+
+        if (!RunIdForm().IsMatch(runId))
+        {
+            return $"'{runId}' is not a run id. One reads yyyyMMdd-HHmm-xxxx, such as 20261210-2200-f54e.";
+        }
+
+        return Directory.Exists(Path.Combine(paths.Paths.State, "teams", "runs", runId))
+            ? $"There is already a run called {runId}. Choose another id, or leave --run-id out and one is made."
+            : null;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^\d{8}-\d{4}-[0-9a-f]{4}$")]
+    private static partial System.Text.RegularExpressions.Regex RunIdForm();
 
     /// <summary>
     /// Everything the run is given, with what this machine decided in it.
@@ -1765,7 +1806,11 @@ public sealed class TeamRunCommand : AsyncCommand<TeamRunCommand.Settings>
                 settings.DropProjectDoneWhen),
 
             // The run's own, then the team's; the runner's default where neither says.
-            OnTimeout: TeamTimeout.Parse(settings.OnTimeout) ?? TeamTimeout.Parse(team.Rules.OnTimeout));
+            OnTimeout: TeamTimeout.Parse(settings.OnTimeout) ?? TeamTimeout.Parse(team.Rules.OnTimeout),
+
+            // Checked before this is reached, so it is the form a run makes
+            // and names no run already there.
+            RunId: settings.RunId);
     }
 
     /// <summary>Why a path is not in a worktree of the project's repository, or null when it is.</summary>
@@ -1855,6 +1900,11 @@ public sealed class TeamRunCommand : AsyncCommand<TeamRunCommand.Settings>
         if (!UsdCap.TryParse(settings.Usd, out _))
         {
             return output.Fail(UsdCap.Refusal(settings.Usd!), ExitCode.InvalidArguments);
+        }
+
+        if (RunIdRejection(_paths, settings.RunId) is { } badId)
+        {
+            return output.Fail(badId, ExitCode.InvalidArguments);
         }
 
         var resolution = await ProjectHandle

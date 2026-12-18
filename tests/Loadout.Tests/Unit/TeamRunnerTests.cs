@@ -115,6 +115,7 @@ public sealed partial class TeamRunnerTests : IDisposable
         IRunOwnership? ownership = null,
         CancellationToken ct = default,
         string? follows = null,
+        string? runId = null,
         IRepositoryHosts? hosts = null,
         IReadOnlyList<string>? outward = null,
         string? projectPath = null)
@@ -134,7 +135,7 @@ public sealed partial class TeamRunnerTests : IDisposable
                 OutwardAllowed: outward,
                 Criteria: criteria, TakeRecommendationAfter: takeRecommendationAfter,
                 Budget: budget, MachineBudget: machineBudget, Task: task, Standing: standing,
-                OnTimeout: onTimeout, Origin: origin, Follows: follows),
+                OnTimeout: onTimeout, Origin: origin, Follows: follows, RunId: runId),
             console ?? _console,
             ct);
     }
@@ -824,6 +825,18 @@ public sealed partial class TeamRunnerTests : IDisposable
 
         NodePermissions.Decide(policy, tool, "{}").Allowed.Should().BeTrue();
         _launcher.Requests[0].Options.AllowedTools.Should().Contain(tool);
+    }
+
+    /// <summary>
+    /// A run given an id by whatever started it - the daemon, so the page can
+    /// link to it at once - runs under that id rather than one of its own.
+    /// </summary>
+    [Fact]
+    public async Task A_run_given_an_id_uses_it()
+    {
+        var outcome = (await RunAsync(dryRun: true, runId: "20261210-2200-f54e")).Value!;
+
+        outcome.RunId.Should().Be("20261210-2200-f54e");
     }
 
     [Fact]
