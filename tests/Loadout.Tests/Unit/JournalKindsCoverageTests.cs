@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -32,6 +33,39 @@ public sealed partial class JournalKindsCoverageTests
 
         undescribed.Should().BeEmpty("every kind a run writes needs a sentence in its story");
     }
+
+    [Fact]
+    public void Every_declared_kind_is_listed_and_has_a_template()
+    {
+        // All is written by hand, so a test that loops over it never meets a
+        // constant somebody declared and forgot to list. Reading the constants
+        // themselves closes that gap.
+        var declared = DeclaredKinds(typeof(JournalKinds), typeof(RunFollowUps));
+
+        // A reflection that finds nothing passes everything.
+        declared.Should().HaveCountGreaterThan(50);
+
+        var empty = JsonDocument.Parse("{}").RootElement;
+
+        var unlisted = declared
+            .Where(kind => !JournalKinds.All.Contains(kind.Kind, StringComparer.Ordinal))
+            .Select(kind => $"{kind.Field} = {kind.Kind}")
+            .ToList();
+
+        var undescribed = declared
+            .Where(kind => RunNarrative.Undescribed(RunNarrative.Template(new RunEvent(At, "lead", kind.Kind, empty))))
+            .Select(kind => $"{kind.Field} = {kind.Kind}")
+            .ToList();
+
+        unlisted.Should().BeEmpty("a kind declared and left out of JournalKinds.All is unknown to the build");
+        undescribed.Should().BeEmpty("every declared kind needs a sentence in a run's story");
+    }
+
+    private static IReadOnlyList<(string Field, string Kind)> DeclaredKinds(params Type[] types) =>
+        [.. types.SelectMany(type => type
+            .GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .Where(field => field is { IsLiteral: true, IsInitOnly: false } && field.FieldType == typeof(string))
+            .Select(field => ($"{type.Name}.{field.Name}", (string)field.GetRawConstantValue()!)))];
 
     [Fact]
     public void A_kind_this_build_does_not_know_is_said_to_be_undescribed()
