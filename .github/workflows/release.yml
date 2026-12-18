@@ -5,10 +5,13 @@ name: Release
 # Homebrew jobs are all gated on the ref being a tag — and it came out green,
 # titled "Release", with four jobs skipped. Somebody who had just
 # pressed the button read that as a release. Now the list says what happened.
+#
+# What decides it is the ref, not how the run started: Cut a release
+# (cut-release.yml) dispatches this on the tag it made, and that is a release.
 run-name: >-
-  ${{ github.event_name == 'workflow_dispatch'
-      && 'Rehearsal — nothing is published from the Actions page; push a tag to release'
-      || format('Release {0}', github.ref_name) }}
+  ${{ github.ref_type == 'tag'
+      && format('Release {0}', github.ref_name)
+      || 'Rehearsal — nothing is published from a branch; use Cut a release, or push a tag' }}
 
 # A release compiles nothing. CI on main publishes every runtime once, through
 # build/publish.ps1, and tests those bytes on a machine of each kind (spec
@@ -24,9 +27,10 @@ on:
     inputs:
       run:
         description: >-
-          CI run to promote, as a rehearsal that publishes nothing. Empty means
-          the newest successful run on main that built binaries. To release,
-          push an annotated tag vX.Y.Z instead.
+          CI run to promote, as a rehearsal that publishes nothing when run on
+          a branch. Empty means the newest successful run on main that built
+          binaries. To release, use Cut a release, or push an annotated tag
+          vX.Y.Z.
         required: false
         default: ''
 
@@ -70,11 +74,11 @@ jobs:
           VERSION: ${{ steps.find.outputs.version }}
         run: |
           {
-            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            if [ "$GITHUB_REF_TYPE" != tag ]; then
               echo "## Rehearsal — nothing is published"
               echo
-              echo "Started from the Actions page, so this promotes and packages a build and"
-              echo "then stops: the publish, verify and Homebrew jobs only run for a tag."
+              echo "Run on a branch, so this promotes and packages a build and then"
+              echo "stops: the publish, verify and Homebrew jobs only run for a tag."
               echo
             fi
             echo "## Version $VERSION, built and tested by CI"

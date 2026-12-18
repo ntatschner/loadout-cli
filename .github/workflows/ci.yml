@@ -301,10 +301,11 @@ jobs:
         run: ./build/publish.ps1 -Runtime ${{ matrix.rid }} -OutputDirectory artifacts/${{ matrix.rid }}
 
       # Proof, checkable by anyone with gh attestation verify, that these bytes
-      # came from this commit and this run. Only for main: a pull request's
-      # build is never promoted, and a fork's cannot be granted the token.
+      # came from this commit and this run. Only for main, pushed or started by
+      # hand (Cut a release starts it that way): a pull request's build is
+      # never promoted, and a fork's cannot be granted the token.
       - name: Attest where the build came from
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: artifacts/${{ matrix.rid }}/*
