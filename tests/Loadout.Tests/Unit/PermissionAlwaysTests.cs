@@ -115,6 +115,30 @@ public sealed class PermissionAlwaysTests : IDisposable
         NodePermissions.Agreed(_directory, "role.implementer").Should().Equal("Edit");
     }
 
+    [Fact]
+    public void The_two_ways_of_not_being_asked_again_read_differently_and_both_remember()
+    {
+        var role = NodePermissions.AlwaysOption("Bash(git status:*)");
+        var every = NodePermissions.EveryRoleOption("Bash(git status:*)");
+
+        // "always" at a prompt picks the first by how it starts, so the second
+        // must not start the same way.
+        every.Should().NotStartWith("yes, and don't ask again");
+        every.Should().Contain("any role");
+        NodePermissions.Remembers(role).Should().BeTrue();
+        NodePermissions.Remembers(every).Should().BeTrue();
+        NodePermissions.Remembers("yes").Should().BeFalse();
+    }
+
+    [Fact]
+    public void What_was_agreed_for_every_role_is_agreed_for_each()
+    {
+        NodePermissions.Agree(_directory, RunGrants.EveryRole, "Edit");
+
+        NodePermissions.Agreed(_directory, "role.reviewer").Should().Equal("Edit");
+        NodePermissions.Agreed(_directory, "role.implementer").Should().Equal("Edit");
+    }
+
     [Theory]
     [InlineData(true, "The person running this team allowed it, and said: only the tests")]
     [InlineData(false, "The person running this team refused it, and said: use build/test.ps1 instead")]

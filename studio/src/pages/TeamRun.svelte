@@ -20,15 +20,16 @@
   import RunLanded, { type RunLanding } from '../lib/components/RunLanded.svelte';
   import RunNumbers from '../lib/components/RunNumbers.svelte';
   import RunShape from '../lib/components/RunShape.svelte';
+  import RunStory from '../lib/components/RunStory.svelte';
   import SayToNode from '../lib/components/SayToNode.svelte';
   import Signal from '../lib/components/Signal.svelte';
   import Spend from '../lib/components/Spend.svelte';
-  import { readJson, teamApi, type NodeDiff, type Outcome, type Run, type RunGrant, type StreamStep } from '../lib/api';
+  import { readJson, teamApi, type NodeDiff, type Outcome, type Run, type RunGrant, type RunStoryRead, type StreamStep } from '../lib/api';
   import { diffLines, type OutboxRead } from '../lib/files';
   import { runJob } from '../lib/jobs';
   import { router } from '../lib/router.svelte';
   import { studio } from '../lib/state.svelte';
-  import { acceptFollowUp, answerGate, revokeGrant, carryOn, checkOff, close, dismissFollowUp, forget, hold, pickUp, runLines, setBudget, stop, tellLead } from '../lib/teamsAct';
+  import { acceptFollowUp, allowGrant, answerGate, revokeGrant, carryOn, checkOff, close, dismissFollowUp, forget, hold, pickUp, runLines, setAutonomy, setBudget, stop, tellLead } from '../lib/teamsAct';
   import { criteriaOf, crewOf, duration, gateOf, livenessOf, runWord, shapeOf, summaryOf, unowned } from '../lib/teamsData';
   import { money, type JournalLine } from '../lib/teams';
   import { lineFor } from '../lib/commandLine';
@@ -47,11 +48,18 @@
   // What its nodes may do without asking, read again whenever the run moves
   // on, which is when a "don't ask again" can have been answered.
   let grants = $state<{ run: string; list: RunGrant[] } | null>(null);
+  let told = $state<{ run: string; read: RunStoryRead } | null>(null);
+  const toldHere = $derived(told?.run === id ? told.read : null);
   const grantsHere = $derived(grants?.run === id ? grants.list : []);
   let problem = $state<string | null>(null);
   let budget = $state('');
   let changing = $state(false);
   let forgetting = $state(false);
+  // Allowing a command or tool while the run goes: every role unless one is chosen.
+  let allowing = $state(false);
+  let allowWhat = $state('');
+  let allowRole = $state('');
+  const roles = $derived(run ? [...new Set(run.nodes.map((one) => one.role).filter(Boolean))] : []);
   // The plan of the task it works, open over the page.
   let planOpen = $state(false);
 
@@ -92,6 +100,24 @@
       void readGrants(id);
     });
   });
+
+  // The story moves whenever a node says something new, not only between
+  // turns, so it is read again on what each node is doing as well.
+  const saying = $derived(run ? `${moved}/${run.nodes.map((one) => `${one.state}:${one.doing ?? ''}`).join('|')}/${run.attention.length}` : '');
+
+  $effect(() => {
+    void saying;
+
+    untrack(() => void readStory(id));
+  });
+
+  async function readStory(run: string) {
+    try {
+      told = { run, read: await teamApi.story(run) };
+    } catch {
+      told = null;
+    }
+  }
 
   const criteria = $derived(criteriaOf(outcomes ?? []));
 
@@ -396,6 +422,8 @@
         <p class="calm small fortask">For the task <code>{run.task}</code>. <HaloButton label="View plan" size="small" glyph="▤" cmd={lineFor('idea plan', [run.task, ...listWords(run.project)])} onpress={() => (planOpen = true)} /></p>
       {/if}
     </div>
+    <RunStory now={run.summary ?? toldHere?.now} story={toldHere?.story ?? []} totals={toldHere?.totals} />
+
     {#if planOpen && run.task}
       <PlanViewer id={run.task} where={listWords(run.project)} onclose={() => (planOpen = false)} />
     {/if}
@@ -477,6 +505,18 @@
           {/if}
         </section>
         {#if run.running}
+          <section aria-labelledby="tr-posture">
+            <h2 class="ls-zone" id="tr-posture">How it behaves</h2>
+            <p class="calm small">
+              {run.autonomy ?? 'supervised'}. Its nodes follow a change at their next call, the run itself from its next round.
+            </p>
+            <div class="ls-answers col">
+              {#each ['manual', 'supervised', 'autonomous'].filter((one) => one !== (run.autonomy ?? 'supervised')) as to (to)}
+                <HaloButton label={`Make it ${to}`} size="small" cmd={runLines.autonomy(run.id, to)} disabledReason={watch} onpress={() => void setAutonomy(run.id, to)} />
+              {/each}
+              <HaloButton label="Allow a command" size="small" cmd={runLines.allow(run.id, allowWhat.trim(), allowRole)} disabledReason={watch} onpress={() => (allowing = true)} />
+            </div>
+          </section>
           <SayToNode run={run.id} lead disabledReason={watch} onsend={(message) => tellLead(run.id, message)} />
         {/if}
         <section aria-labelledby="tr-do">
@@ -616,6 +656,43 @@
     <div class="ls-field">
       <label class="lab" for="run-budget">US dollars, or none</label>
       <input id="run-budget" name="run-budget" class="ls-text" type="text" autocomplete="off" placeholder={summary?.cap ? String(summary.cap) : 'none'} bind:value={budget} />
+    </div>
+  </Dialog>
+{/if}
+
+{#if allowing && run}
+  <Dialog
+    title="Allow a command"
+    why="Its nodes stop being refused or asking about it from their next call. Nothing that pushes, chains commands or starts agents, and no MCP tool: answer a node that asks for those."
+    actions={[
+      {
+        label: 'Allow it',
+        kind: 'needs',
+        cmd: runLines.allow(run.id, allowWhat.trim(), allowRole),
+        disabledReason: allowWhat.trim() ? undefined : 'a command, such as git apply, or a tool, such as WebFetch',
+        onpress: () =>
+          void allowGrant(run!.id, allowWhat.trim(), allowRole, () => readGrants(run!.id)).then((ok) => {
+            if (ok) {
+              allowing = false;
+              allowWhat = '';
+            }
+          }),
+      },
+    ]}
+    onclose={() => (allowing = false)}
+  >
+    <div class="ls-field">
+      <label class="lab" for="run-allow">A command or a tool</label>
+      <input id="run-allow" name="run-allow" class="ls-text" type="text" autocomplete="off" placeholder="git apply" bind:value={allowWhat} />
+    </div>
+    <div class="ls-field">
+      <label class="lab" for="run-allow-role">For</label>
+      <select id="run-allow-role" name="run-allow-role" class="ls-text" bind:value={allowRole}>
+        <option value="">Every role</option>
+        {#each roles as role (role)}
+          <option value={role}>{role}</option>
+        {/each}
+      </select>
     </div>
   </Dialog>
 {/if}

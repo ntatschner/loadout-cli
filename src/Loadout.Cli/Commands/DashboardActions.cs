@@ -150,7 +150,7 @@ internal static partial class DashboardActions
     internal static readonly string[] Verbs =
     [
         "gate", "gates", "message", "stop", "forget", "close", "pause", "resume", "name", "pr", "say", "budget", "pickup",
-        "check", "followup-accept", "followup-dismiss", "grant-revoke", "restore", "purge", "restore-team", "purge-team",
+        "check", "followup-accept", "followup-dismiss", "grant-revoke", "grant-allow", "autonomy", "restore", "purge", "restore-team", "purge-team",
         "daemon-pause", "daemon-resume", "daemon-restart",
     ];
 
@@ -207,6 +207,18 @@ internal static partial class DashboardActions
                 Joined("--role", action.Role),
                 Joined("--rule", action.Rule),
             ]),
+
+            // Allowing something mid-run: the rule field carries what to allow,
+            // as the person typed it, and a role only where one was chosen,
+            // since the command gives it to every role otherwise. Joined, as
+            // above, because a command may start with a dash.
+            "grant-allow" => ("team grants allow", [
+                action.Run,
+                Joined("--allow", action.Rule),
+                .. action.Role is { Length: > 0 } only ? (string[])[Joined("--role", only)] : [],
+            ]),
+
+            "autonomy" => ("team autonomy", [action.Run, "--to", action.Autonomy ?? string.Empty]),
 
             // No --yes: naming a run is agreeing to it, so the command does not
             // ask and does not take the option. The page asks, by name, before
@@ -438,6 +450,16 @@ internal static partial class DashboardActions
             return OperationResult.Fail("Say which grant: its role and its rule.", ExitCode.InvalidArguments);
         }
 
+        if (action.Verb is "grant-allow" && string.IsNullOrWhiteSpace(action.Rule))
+        {
+            return OperationResult.Fail("Say what to allow: a command, such as git apply, or a tool, such as WebFetch.", ExitCode.InvalidArguments);
+        }
+
+        if (action.Verb is "autonomy" && RunControl.AutonomyOf(action.Autonomy) is null)
+        {
+            return OperationResult.Fail("Say how it should behave: manual, supervised or autonomous.", ExitCode.InvalidArguments);
+        }
+
         if (action.Verb is "followup-accept" or "followup-dismiss" && action.FollowUps is not { Count: > 0 })
         {
             return OperationResult.Fail("Say which follow-up.", ExitCode.InvalidArguments);
@@ -525,6 +547,11 @@ internal static partial class DashboardActions
                 ExitCode.InvalidArguments when action.Verb == "grant-revoke" =>
                     "That is no longer allowed without asking: it was already taken back. "
                     + "Reload the page to see what is.",
+                ExitCode.InvalidArguments when action.Verb == "grant-allow" =>
+                    "That cannot be allowed while the run goes, or the run has finished. "
+                    + "The terminal serving this page says why.",
+                ExitCode.InvalidArguments when action.Verb == "autonomy" =>
+                    "That run has finished, so it cannot be changed. Pick it up with the autonomy you want instead.",
                 ExitCode.InvalidArguments when action.Verb is "followup-accept" or "followup-dismiss" =>
                     "That follow-up has already been accepted or dismissed, or the run has no follow-up "
                     + "by that name. The terminal serving this page says which.",
@@ -665,6 +692,16 @@ internal static partial class DashboardActions
             if (dropped?.Trim() is { Length: > 0 } named)
             {
                 arguments.Add(Joined("--drop-project-done-when", named));
+            }
+        }
+
+        // One option per command, passed as typed: the command refuses one it
+        // cannot allow, which is where the page hears why.
+        foreach (var allowed in asking.Allow ?? [])
+        {
+            if (allowed?.Trim() is { Length: > 0 } command)
+            {
+                arguments.Add(Joined("--allow", command));
             }
         }
 
@@ -873,6 +910,11 @@ internal static partial class DashboardActions
                 ExitCode.InvalidArguments =>
                     "That run was refused because one of the values given is not one it can use. "
                     + "The terminal serving this page says which.",
+                // 'team run --task' refuses a second run on a task that has
+                // one going or waiting for an answer, and says which run.
+                ExitCode.AlreadyDone =>
+                    "That task already has a team run going or waiting for you, so another was not started. "
+                    + "Find it in the runs pane; the terminal serving this page names it.",
                 _ => $"That run ended immediately, with exit code {exit}. The terminal serving this "
                      + "page has the reason.",
             };

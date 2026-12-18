@@ -1,0 +1,6 @@
+{"at":"2026-10-07T09:00:00+00:00","run":"<run>","node":null,"kind":"run.started","data":{"team":"docs-crew","goal":"Rewrite the install page.","autonomy":"supervised","rounds":5,"project":"storefront","budget":3,"uncapped":false}}
+{"at":"2026-10-07T09:00:05+00:00","run":"<run>","node":"lead","kind":"node.launched","data":{"launch":"L-1","role":"role.project-lead","resumed":false}}
+{"at":"2026-10-07T09:00:06+00:00","run":"<run>","node":null,"kind":"round.started","data":{"round":1,"of":5}}
+{"at":"2026-10-07T09:12:00+00:00","run":"<run>","node":"lead","kind":"node.turn","data":{"attempt":1,"completed":true,"turns":30,"cost":3.10,"denials":0,"session":"lead-1"}}
+{"at":"2026-10-07T09:12:01+00:00","run":"<run>","node":"lead","kind":"node.ended","data":{"exit":0,"killed":false,"stderr":""}}
+{"at":"2026-10-07T09:12:02+00:00","run":"<run>","node":null,"kind":"run.finished","data":{"ended":"budget spent: $3.10 of $3.00","outcome":"blocked","cost":3.10,"rounds":1,"merged":[]}}

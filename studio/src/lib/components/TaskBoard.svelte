@@ -6,13 +6,17 @@
   // start, a card also starts a session on its task, at once or through the
   // launch sheet with the task already chosen. A card is kept to its title
   // and a line about it; Details opens the task in full. A board can hold
-  // more than one list's tasks, each card then naming its project.
+  // more than one list's tasks, each card then naming its project. Tasks on
+  // a project's list can be picked, in order, and run together as a team.
   import HaloButton from './HaloButton.svelte';
   import Signal from './Signal.svelte';
   import TaskDetail from './TaskDetail.svelte';
+  import TeamLaunch from './TeamLaunch.svelte';
+  import { teamable } from '../teamLaunch';
+  import { reveal } from '../reveal.svelte';
   import { lineFor } from '../commandLine';
   import { markWord } from '../backfill';
-  import { declareWords, listHref, movedSaid, showWords, startable, startWords, TASK_MOVE, TASK_NEXT, taskKey, whereOf, whereSaid, type MovedAway, type Task } from '../tasks';
+  import { declareWords, familySaid, listHref, movedSaid, nested, runSaid, showWords, startable, startWords, TASK_MOVE, TASK_NEXT, taskKey, whereOf, whereSaid, type MovedAway, type Task } from '../tasks';
 
   interface Props {
     tasks: Task[];
@@ -77,20 +81,51 @@
   const name = `tb-${Math.random().toString(36).slice(2, 7)}`;
   const when = (at: string | undefined) => (at ? new Date(at).toLocaleDateString([], { day: 'numeric', month: 'short' }) : '');
 
+  // Picked for a team, in the order they were picked, which is the order
+  // they are queued in.
+  let picked = $state<string[]>([]);
+  const pickedTasks = $derived(
+    picked
+      .map((key) => shown.find((task) => taskKey(task) === key))
+      .filter((task): task is Task => !!task && !!startIn(task) && teamable(task))
+      .map((task) => ({ project: startIn(task)!, id: task.id, title: task.title })),
+  );
+
+  function pick(task: Task, on: boolean) {
+    const key = taskKey(task);
+
+    picked = on ? [...picked.filter((one) => one !== key), key] : picked.filter((one) => one !== key);
+  }
+
   function move(task: Task, state: string) {
     moved = { ...moved, [taskKey(task)]: state };
     ondeclare?.(task, state);
   }
 </script>
 
-{#snippet card(task: Task)}
+{#snippet card(task: Task, under = false)}
   {@const into = startIn(task)}
-  <article class={`task ${task.state}`} aria-label={`${task.title}, ${task.state}`}>
+  {@const family = familySaid(task, under)}
+  <article class={`task ${task.state}${under ? ' under' : ''}`} aria-label={`${task.title}, ${task.state}${under ? `, follow-up of ${task.parent}` : ''}`}>
     <span class="tt">{task.title}</span>
     <span class="tx">{[mixed ? whereSaid(task.project) : '', task.id, task.kind, task.declaredBy, when(task.declared)].filter(Boolean).join(' · ')}</span>
+    {#if family}<span class="family">{family}</span>{/if}
     {#if markWord(task.mark)}<span class="ls-tag needs mark">{markWord(task.mark)}</span>{/if}
     {#if task.moved}<span class="came">Moved here {movedSaid(task.moved)}</span>{/if}
     {#if task.note}<p class="note">{task.note}</p>{/if}
+    {#if task.run}
+      {@const run = task.run}
+      <p class={`run ${run.state}`} role="status">
+        {runSaid(run)}{#if run.id}. <button type="button" class="linkish" onclick={() => reveal({ kind: 'run', id: run.id! })}>Open the run</button>{/if}
+      </p>
+    {/if}
+    {#if into && teamable(task)}
+      {@const order = picked.indexOf(taskKey(task))}
+      <label class="pick">
+        <input type="checkbox" checked={order >= 0} onchange={(event) => pick(task, (event.currentTarget as HTMLInputElement).checked)} />
+        {order >= 0 ? `Picked ${order + 1}` : 'Pick for a team'}
+      </label>
+    {/if}
     <div class="moves">
       {#if into && onstart && startable(task.state)}
         <HaloButton label="Start" size="small" solid={!disabledReason} cmd={lineFor('launch', startWords(into, task.id))} {disabledReason} onpress={() => onstart(task, false)} />
@@ -105,19 +140,26 @@
 {/snippet}
 
 <div class="ls-tboard">
+  {#if pickedTasks.length}
+    <section class="picked" aria-label="Picked for a team">
+      <p>{pickedTasks.length} picked, run in this order: {pickedTasks.map((task, n) => `${n + 1}. ${task.title || task.id}`).join(', ')}</p>
+      <TeamLaunch tasks={pickedTasks} label={pickedTasks.length === 1 ? 'Run a team' : 'Run as a team'} {disabledReason} onlaunched={() => (picked = [])} />
+      <button type="button" class="linkish" onclick={() => (picked = [])}>Clear</button>
+    </section>
+  {/if}
   <div class="cols">
     {#each COLUMNS as [state, title, empty] (state)}
       {@const ones = shown.filter((task) => task.state === state)}
       <section class="col" aria-labelledby={`${name}-${state}`}>
         <h4 id={`${name}-${state}`}><Signal word={state} />{title}<span class="n">{ones.length}</span></h4>
-        {#each ones as task (taskKey(task))}{@render card(task)}{:else}<p class="empty">{paged ? 'None on this page.' : empty}</p>{/each}
+        {#each nested(ones) as { task, under } (taskKey(task))}{@render card(task, under)}{:else}<p class="empty">{paged ? 'None on this page.' : empty}</p>{/each}
       </section>
     {/each}
   </div>
   {#if closed.length}
     <details class="closed">
       <summary>{done} done, {closed.length - done} dropped</summary>
-      <div class="grid">{#each closed as task (taskKey(task))}{@render card(task)}{/each}</div>
+      <div class="grid">{#each nested(closed) as { task, under } (taskKey(task))}{@render card(task, under)}{/each}</div>
     </details>
   {/if}
   {#if away.length}

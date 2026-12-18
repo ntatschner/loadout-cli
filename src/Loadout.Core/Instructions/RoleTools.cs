@@ -28,9 +28,9 @@ namespace Loadout.Core.Instructions;
 /// purpose: the roles guarding the tool catalogue and the remedies.
 /// </para>
 /// <para>
-/// A shell command is not held to the directories the agent is given, so
-/// <c>cp</c>, which exists to write a file somewhere, is the implementer's
-/// alone rather than every implementing role's.
+/// A shell command that writes by its arguments - <c>cp</c>, <c>mkdir</c>,
+/// <c>git apply</c> - is every implementing role's, and is held at the gate to
+/// where a node's tree can be, as a file tool is.
 /// </para>
 /// </remarks>
 public static class RoleTools
@@ -56,6 +56,32 @@ public static class RoleTools
         "Bash(wc :*)",
         "Bash(grep :*)",
 
+        // At the end of a pipe, which is where a node reaches for them: run
+        // 20261208-2338-4440's reviewer was refused "... | head". Bare, so
+        // the options that write (sort -o) are not reached.
+        "Bash(head)",
+        "Bash(tail)",
+        "Bash(wc)",
+        "Bash(sort)",
+        "Bash(uniq)",
+        "Bash(cmp :*)",
+        "Bash(diff :*)",
+
+        // Exactly these: a prefix would carry "git branch -a -D main" with it.
+        "Bash(git branch)",
+        "Bash(git branch -a)",
+        "Bash(git branch -r)",
+        "Bash(git branch --show-current)",
+
+        // What the launcher already knows about this project, which every
+        // brief tells a node to look up, and four nodes were refused.
+        "Bash(loadout task show:*)",
+        "Bash(loadout memory show:*)",
+        "Bash(loadout memory find:*)",
+        "Bash(loadout docs find:*)",
+        "Bash(loadout instructions show:*)",
+        "Bash(loadout instructions explain:*)",
+
         // To print an exit code, which half of what one run's reviewer and
         // verifier were refused came down to. Echo into a file is judged as
         // a write, so this does not let a reading role write one.
@@ -76,6 +102,9 @@ public static class RoleTools
     [
         "Bash(dotnet --version)",
         "Bash(dotnet --info)",
+        "Bash(dotnet --list-sdks)",
+        "Bash(dotnet --list-runtimes)",
+        "Bash(dotnet restore:*)",
         "Bash(dotnet build:*)",
         "Bash(dotnet test:*)",
         "Bash(npm test:*)",
@@ -88,10 +117,52 @@ public static class RoleTools
         "Bash(go vet:*)",
         "Bash(pytest:*)",
         "Bash(python -m pytest:*)",
+        "Bash(npm ci)",
+
+        // To judge a change against where the base branch is now. Exactly
+        // these: a refspec, "git fetch origin main:main", moves a branch.
+        "Bash(git fetch)",
+        "Bash(git fetch origin)",
+        "Bash(git fetch -q origin)",
+        "Bash(git fetch --quiet origin)",
+        "Bash(git fetch --prune origin)",
     ];
 
     /// <summary>Changing files in the node's own tree.</summary>
     private static readonly string[] Editing = ["Edit", "Write", "MultiEdit"];
+
+    /// <summary>
+    /// Shell commands that change files in the node's own tree, for the
+    /// postures that change it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Ten runs, one of them merged. The implementers were refused <c>git
+    /// apply</c>, <c>git restore</c>, <c>mkdir</c> and <c>mv</c>, gave up at
+    /// the first refusal as they are told to, and the leads reported failure.
+    /// </para>
+    /// <para>
+    /// Each writes the files its arguments name, so none is handed to the
+    /// agent to run unasked: every call comes to the gate, which reads the
+    /// arguments and allows what lands where a node's tree can be
+    /// (<see cref="Loadout.Core.Teams.NodePermissions.WritesByArguments"/>).
+    /// Not <c>git stash</c>: the stash is shared by every tree of the
+    /// repository, the person's checkout included.
+    /// </para>
+    /// </remarks>
+    private static readonly string[] Changing =
+    [
+        "Bash(mkdir :*)",
+        "Bash(touch :*)",
+        "Bash(cp :*)",
+        "Bash(mv :*)",
+        "Bash(rm :*)",
+        "Bash(git apply:*)",
+        "Bash(git restore:*)",
+        "Bash(git checkout -- :*)",
+        "Bash(git mv:*)",
+        "Bash(git rm:*)",
+    ];
 
     /// <summary>Recording a change on the node's own branch.</summary>
     private static readonly string[] Committing = ["Bash(git add:*)", "Bash(git commit:*)"];
@@ -130,7 +201,7 @@ public static class RoleTools
             ["investigate"] = new([.. Reading, .. Proving], [.. Rewriting, .. Committing]),
 
             // Changes the tree. Committing it is the deliverable's to say.
-            ["implement"] = new([.. Reading, .. Proving, .. Editing], Rewriting),
+            ["implement"] = new([.. Reading, .. Proving, .. Editing, .. Changing], Rewriting),
 
             // Judges a change and makes none.
             ["review"] = new([.. Reading, .. Proving], [.. Rewriting, .. Editing, .. Committing]),

@@ -45,7 +45,9 @@ public static class ServiceRegistration
             provider.GetRequiredService<Core.Tasks.ITaskService>(),
             provider.GetRequiredService<Core.Tools.IToolRegistry>(),
             provider.GetRequiredService<Core.Teams.IRunOwnership>(),
-            offers: provider.GetRequiredService<Core.Capabilities.ICapabilityOffers>()));
+            offers: provider.GetRequiredService<Core.Capabilities.ICapabilityOffers>(),
+            sdks: provider.GetRequiredService<Core.Teams.IInstalledSdks>(),
+            hosts: provider.GetRequiredService<Core.Git.IRepositoryHosts>()));
         services.AddSingleton<Ideas.IDetachedLauncher, Ideas.DetachedLauncher>();
         services.AddSingleton<Ideas.IIdeaRefiner, Ideas.IdeaRefiner>();
         services.AddSingleton<Ideas.IDumpSplitter, Ideas.DumpSplitter>();

@@ -496,6 +496,14 @@ export interface RunFollowUp {
   reason: string | null;
 }
 
+/** A run told in sentences: the current round, or from a given time. */
+export interface RunStoryRead {
+  headline: string | null;
+  now: string | null;
+  story: string[];
+  totals: string | null;
+}
+
 /** One "don't ask again" given during a run, still in force. */
 export interface RunGrant {
   role: string;
@@ -528,6 +536,8 @@ export interface Run {
   budget: { spent: number; cap: number | null; uncapped: boolean };
   nodes: RunNode[];
   attention: { kind: string; detail: string; clears: string }[];
+  /** What it is doing now, in one sentence: who, doing what, round, time, cost, last heard. Absent from older servers. */
+  summary?: string;
   autonomy?: string;
   cost?: number;
   readings?: { criterion: string; reading: string }[];
@@ -927,6 +937,7 @@ export const teamApi = {
   diff: (run: string, node: string) => call<NodeDiff>('GET', runPath(run, `/diff/${encodeURIComponent(node)}`)),
   outcomes: (run: string) => call<Outcome[]>('GET', runPath(run, '/outcomes')),
   grants: (run: string) => call<{ grants: RunGrant[] }>('GET', runPath(run, '/grants')),
+  story: (run: string, since?: string) => call<RunStoryRead>('GET', runPath(run, since ? `/story?since=${encodeURIComponent(since)}` : '/story')),
   attachState: () => call<{ here: boolean; set: boolean; can: boolean }>('GET', '/api/attach/passphrase'),
   /** Swaps the passphrase for a 30-minute grant, held only by the page. */
   attach: (passphrase: string) => call<{ grant: string | null; minutes: number; error: string | null }>('POST', '/api/attach', { passphrase }),

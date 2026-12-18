@@ -26,7 +26,8 @@ public sealed class SpecialistCommandTests
 {
     /// <summary>
     /// Only the shape used when telling somebody what to type: inside backticks,
-    /// or alone on a line in a fenced block.
+    /// or alone on a line in a fenced block, either one optionally after the
+    /// <c>! </c> that runs a command from a Claude Code prompt.
     /// </summary>
     /// <remarks>
     /// The bare form is not matched, for the reason
@@ -35,7 +36,7 @@ public sealed class SpecialistCommandTests
     /// fixed.
     /// </remarks>
     private static readonly Regex Typed = new(
-        @"(?:`|^\s*)loadout ((?:[a-z][a-z-]*)(?: [a-z][a-z-]*)*)",
+        @"(?:`|^\s*)(?:! )?loadout ((?:[a-z][a-z-]*)(?: [a-z][a-z-]*)*)",
         RegexOptions.Compiled | RegexOptions.Multiline);
 
     /// <summary>Tool names an agent is told to call, as `loadout_remember`.</summary>

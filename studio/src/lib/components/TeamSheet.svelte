@@ -9,7 +9,7 @@
   import ModePicker from './ModePicker.svelte';
   import Picker from './Picker.svelte';
   import Switch from './Switch.svelte';
-  import { POSTURES, TIMEOUTS, sheetCommand, sheetProblem, sheetValues, type SheetKind, type SheetTeam, type SheetValues } from '../teamSheet';
+  import { POSTURES, TIMEOUTS, schedulePosture, sheetCommand, sheetProblem, sheetValues, type SheetKind, type SheetTeam, type SheetValues } from '../teamSheet';
 
   interface Props {
     kind: SheetKind;
@@ -49,7 +49,7 @@
 
   const team = $derived(teams.find((one) => one.name === v.team) ?? null);
   const held = $derived(projectDoneWhen[v.project] ?? []);
-  const command = $derived(sheetCommand(kind, v));
+  const command = $derived(sheetCommand(kind, v, team?.posture));
   const problem = $derived(sheetProblem(kind, v, teams));
   const go = $derived({ run: 'Start the run', make: 'Write it', schedule: 'Schedule it' }[kind]);
 
@@ -140,6 +140,11 @@
           bind:value={v.done}
         ></textarea>
       </div>
+      <div class="ls-field wide">
+        <label class="lab" for="sheet-allow">Commands its nodes may run without asking, one per line</label>
+        <textarea id="sheet-allow" name="sheet-allow" class="ls-text" rows="2" placeholder={'for example: git apply'} bind:value={v.allow}></textarea>
+        <span class="hint">As if you had said “don’t ask again” to each. They still write only in their own trees, and nothing here can push.</span>
+      </div>
       {#if held.length}
         <div class="proj">
           <span class="hint">{v.project} holds every run to these as well. Untick one to leave it out of this run; the journal says so.</span>
@@ -216,7 +221,7 @@
       </fieldset>
       <fieldset>
         <legend>How it runs</legend>
-        <ModePicker label="Posture" options={POSTURES.slice(1)} selected={v.autonomy === 'autonomous' ? 1 : 0} onchange={(name) => (v.autonomy = name === 'supervised' ? '' : name)} />
+        <ModePicker label="Posture" options={POSTURES.slice(1)} selected={schedulePosture(v.autonomy, team?.posture) === 'autonomous' ? 1 : 0} onchange={(name) => (v.autonomy = name)} />
         <p class="ls-note">Manual is not offered: it needs a person at every step, and nobody is watching when a schedule fires.</p>
       </fieldset>
       <div class="ls-field">

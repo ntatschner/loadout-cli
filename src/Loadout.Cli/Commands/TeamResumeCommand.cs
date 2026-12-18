@@ -288,6 +288,14 @@ public sealed class TeamResumeCommand : AsyncCommand<TeamResumeCommand.Settings>
             await RunControl.SetCapAsync(directory, asked, cancellationToken).ConfigureAwait(false);
         }
 
+        // An autonomy said now outranks one set while the run was going, which
+        // the first round would otherwise read and go back to. Not said, the
+        // one set last stands, as the run had it.
+        if (!settings.DryRun && RunControl.AutonomyOf(settings.Autonomy) is { } chosen)
+        {
+            await RunControl.SetAutonomyAsync(directory, chosen, cancellationToken).ConfigureAwait(false);
+        }
+
         if (!output.IsJson)
         {
             output.WriteLine(

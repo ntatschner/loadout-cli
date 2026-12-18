@@ -119,6 +119,43 @@ public static class RunLiveness
             : new Liveness.Live();
     }
 
+    /// <summary>
+    /// Whether the run is still driven, asking its owner and reading its
+    /// journal's write time.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The one place every surface asks, so the command line, the terminal
+    /// window, the daemon and the dashboard cannot come to different answers
+    /// about the same run.
+    /// </para>
+    /// <para>
+    /// A finished run is finished whatever its lock says, and is never asked
+    /// about, so listing a hundred old runs takes no locks. Where asking throws
+    /// an IO error the run reads as live: saying a run has stopped is the claim
+    /// that needs evidence, and an error is none.
+    /// </para>
+    /// </remarks>
+    public static Liveness Read(RunSummary run, IRunOwnership ownership, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        ArgumentNullException.ThrowIfNull(ownership);
+
+        if (!run.Running)
+        {
+            return new Liveness.Finished();
+        }
+
+        try
+        {
+            return Of(run, ownership.Read(run.Directory), RunCloser.Written(run.Directory), now);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new Liveness.Live();
+        }
+    }
+
     private static TimeSpan Quiet(RunSummary run, DateTimeOffset journalWritten, DateTimeOffset now) =>
         now - (run.LastSeen > journalWritten ? run.LastSeen : journalWritten);
 }

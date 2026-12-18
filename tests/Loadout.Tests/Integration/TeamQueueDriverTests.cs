@@ -177,6 +177,115 @@ public sealed class TeamQueueDriverTests : IDisposable
         (await _space.Tasks.ListAsync("website")).Value!.Single(task => task.Id == accepted.Value!.Prerequisite.Id).State.Should().Be(TaskState.Done);
     }
 
+    /// <summary>A queue with no window, holding the tasks given, each ready to run.</summary>
+    private async Task UnwindowedAsync(params string[] tasks)
+    {
+        foreach (var task in tasks)
+        {
+            await _space.Tasks.DeclareAsync("website", task, TaskState.Open, "nigel", $"Do {task}", doneWhen: ["the suite passes"]);
+        }
+
+        (await _queues.UpdateAsync("builders", queue =>
+        {
+            queue.Items.AddRange(tasks.Select(task => new QueueItem { Task = task, Project = "website" }));
+
+            return null;
+        })).Succeeded.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task One_task_started_by_hand_goes_alongside_a_queued_run_in_its_own_worktree_and_leaves_the_queue()
+    {
+        await UnwindowedAsync("login", "other");
+        (await _queues.UpdateAsync("builders", queue =>
+        {
+            queue.Runs.Add(new QueueRun { Task = "busy", Project = "website", State = QueueRunState.Running });
+
+            return null;
+        })).Succeeded.Should().BeTrue();
+
+        var started = await _driver.StartAlongsideAsync("builders", new QueueItem { Task = "login", Project = "website" }, "nigel", CancellationToken.None);
+
+        started.Succeeded.Should().BeTrue(started.Error);
+        started.Value!.Branch.Should().StartWith("queue/login-");
+        _launcher.Background!.Arguments.Should().ContainInOrder("--task", "login");
+        _launcher.Background.Arguments.Should().Contain(["--work-in", "--non-interactive"]);
+        _launcher.Background.WorkingDirectory.Should().Be(started.Value.Worktree);
+
+        var queue = await QueueAsync();
+        queue.Items.Select(one => one.Task).Should().Equal(["other"], "a task started by hand does not run twice");
+        queue.Runs.Single(one => one.Task == "login").Should().Match<QueueRun>(one => one.Alongside && one.Pid == 5151);
+
+        var again = await _driver.StartAlongsideAsync("builders", new QueueItem { Task = "login", Project = "website" }, "nigel", CancellationToken.None);
+
+        again.Failed.Should().BeTrue("a second press while the first run is going starts nothing");
+        again.Error.Should().Contain("already has a run going");
+    }
+
+    [Fact]
+    public async Task A_batch_started_by_hand_starts_only_what_was_picked_one_at_a_time_and_ends_when_all_have_started()
+    {
+        await UnwindowedAsync("login", "picked", "also");
+        _processes.MarkLive(_launcher.Started.Pid, _launcher.Started.StartedAt);
+        (await _queues.UpdateAsync("builders", queue =>
+        {
+            queue.Drain = new QueueDrain { Tasks = ["website/picked", "website/also"], By = "nigel", StartedUtc = _clock.GetUtcNow() };
+
+            return null;
+        })).Succeeded.Should().BeTrue();
+
+        await PassAsync();
+
+        var queue = await QueueAsync();
+        queue.Runs.Should().ContainSingle().Which.Task.Should().Be("picked", "the first picked, and nothing outside the batch");
+        queue.Items.Select(one => one.Task).Should().Equal("login", "also");
+
+        await PassAsync();
+
+        (await QueueAsync()).Runs.Should().ContainSingle("one at a time: 'picked' is still going");
+
+        await PassAsync(firing: false);
+
+        (await QueueAsync()).Drain.Should().NotBeNull("a paused daemon starts nothing and ends nothing");
+
+        (await _queues.UpdateAsync("builders", one =>
+        {
+            one.Runs[0].State = QueueRunState.Met;
+            one.Runs[0].Landed = true;
+
+            return null;
+        })).Succeeded.Should().BeTrue();
+
+        await PassAsync();
+        await PassAsync();
+
+        queue = await QueueAsync();
+        queue.Runs.Select(one => one.Task).Should().Equal("picked", "also");
+        queue.Items.Select(one => one.Task).Should().Equal(["login"], "what was not picked waits for its window");
+        queue.Drain.Should().BeNull("every task in the batch has started");
+        _said.Should().Contain(line => line.Contains("has started all of its tasks"));
+    }
+
+    [Fact]
+    public async Task A_batch_held_at_the_cap_on_runs_waiting_says_so_on_the_queue()
+    {
+        await UnwindowedAsync("picked");
+        (await _queues.UpdateAsync("builders", queue =>
+        {
+            queue.Settings.HeldCap = 1;
+            queue.Runs.Add(new QueueRun { Task = "asking", Project = "website", State = QueueRunState.Held, Landed = false });
+            queue.Drain = new QueueDrain { Tasks = ["website/picked"], By = "nigel", StartedUtc = _clock.GetUtcNow() };
+
+            return null;
+        })).Succeeded.Should().BeTrue();
+
+        await _driver.DrainAsync("builders", firing: true, CancellationToken.None);
+
+        var queue = await QueueAsync();
+        queue.Drain!.Waiting.Should().Contain("waiting for an answer");
+        queue.Items.Should().ContainSingle("nothing started");
+    }
+
     private sealed class NoGitHub : Loadout.Core.Triggers.IGitHubReads
     {
         public Task<Loadout.Core.Triggers.GitHubReply> GetAsync(Loadout.Core.Triggers.TriggerCredential credential, string path, string? etag, CancellationToken ct) =>

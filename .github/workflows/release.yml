@@ -273,8 +273,17 @@ jobs:
           archive=$(find ../artifacts -maxdepth 1 \( -name 'loadout-*.zip' -o -name 'loadout-*.tar.gz' \) | head -1)
           if [ -z "$archive" ]; then echo "no archive to smoke test" >&2; exit 1; fi
 
+          # The Windows image's Git Bash stopped carrying unzip in December
+          # 2026, and 0.129.0's release failed here with exit 127. PowerShell's
+          # Expand-Archive is on every Windows runner.
           case "$archive" in
-            *.zip) unzip -q "$archive" ;;
+            *.zip)
+              if command -v unzip > /dev/null; then
+                unzip -q "$archive"
+              else
+                pwsh -NoProfile -Command "Expand-Archive -LiteralPath '$archive' -DestinationPath ."
+              fi
+              ;;
             *) tar -xzf "$archive" ;;
           esac
 
@@ -436,9 +445,24 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+    outputs:
+      newest: ${{ steps.newest.outputs.newest }}
 
     steps:
       - uses: actions/checkout@v7
+
+      # Asked before publishing, while this release is not yet in the list. A
+      # release re-run after a newer one has published would otherwise become
+      # Latest and take the Homebrew tap back with it, which is what 0.130.0
+      # did on 16 Dec 2026.
+      - name: Is this the newest release?
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash build/is-newest-release.test.sh
+          bash build/is-newest-release.sh "$GITHUB_REF_NAME"
 
       - uses: actions/download-artifact@v8
         with:
@@ -617,6 +641,9 @@ jobs:
           # testing went rather than implying more: macOS x64 runs under
           # Rosetta, which proves less than a native machine would.
           body_path: notes.md
+          # Only the newest release is Latest. An older one re-run late is
+          # still published, beside it, for anyone who asks for it by version.
+          make_latest: ${{ steps.newest.outputs.newest }}
 
   # Called rather than triggered. The release above is published with
   # GITHUB_TOKEN, and GitHub raises no workflow runs from events that token
@@ -625,7 +652,8 @@ jobs:
   homebrew:
     name: Homebrew
     needs: release
-    if: github.ref_type == 'tag'
+    # The tap holds one version, so it only ever moves forward.
+    if: github.ref_type == 'tag' && needs.release.outputs.newest == 'true'
     uses: ./.github/workflows/homebrew.yml
     with:
       tag: ${{ github.ref_name }}

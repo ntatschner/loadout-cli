@@ -30,6 +30,8 @@ export interface SheetValues {
   done: string;
   /** The project's own criteria left out of this run. */
   dropped: string[];
+  /** Shell commands every node may run without asking, one per line. */
+  allow: string;
   /** Take the lead's recommendation after this wait; empty for never. */
   after: string;
   timeout: 'think-again-once' | 'recommend' | 'think-again';
@@ -47,6 +49,15 @@ export const POSTURES = [
   { name: 'autonomous', desc: 'Holds for nothing, within its budget and permissions' },
 ];
 
+/**
+ * The posture a schedule's picker shows: what was chosen, or else the team's
+ * own, never manual. A schedule always sends the one shown, because sending
+ * nothing for "supervised" let an autonomous team's schedule stay autonomous.
+ */
+export function schedulePosture(chosen: string, teamPosture: string | null | undefined): 'supervised' | 'autonomous' {
+  return (chosen || teamPosture) === 'autonomous' ? 'autonomous' : 'supervised';
+}
+
 export const TIMEOUTS = [
   { name: 'think-again-once', sub: 'Back to the lead once, then its recommendation (the default)' },
   { name: 'recommend', sub: 'Take its recommendation at once' },
@@ -63,6 +74,7 @@ export function sheetValues(preset: Partial<SheetValues> = {}): SheetValues {
     usd: '',
     done: '',
     dropped: [],
+    allow: '',
     after: '',
     timeout: 'think-again-once',
     name: '',
@@ -94,7 +106,7 @@ export const sheetPath = (kind: SheetKind) => SHEET_COMMANDS[kind].slice('loadou
  * of them: the start route takes them one by one, and naming each says the
  * same thing as --no-project-done-when.
  */
-export function sheetWords(kind: SheetKind, v: SheetValues): string[] {
+export function sheetWords(kind: SheetKind, v: SheetValues, teamPosture?: string | null): string[] {
   if (kind === 'make') {
     return [v.name || '<name>', ...(v.from ? ['--from', v.from] : []), ...(v.forProject ? ['--for-this-project', '--project', v.project] : [])];
   }
@@ -103,7 +115,7 @@ export function sheetWords(kind: SheetKind, v: SheetValues): string[] {
     return [
       v.name || '<name>', v.team || '<team>', v.goal.trim() || '…', '--project', v.project,
       ...(v.when === 'at' ? ['--at', v.at] : v.when === 'on' ? ['--on', 'commit'] : ['--every', v.every.trim() || '24h']),
-      ...(v.autonomy ? ['--autonomy', v.autonomy] : []),
+      '--autonomy', schedulePosture(v.autonomy, teamPosture),
       ...(v.usd ? ['--usd', v.usd] : []),
     ];
   }
@@ -130,6 +142,10 @@ export function sheetWords(kind: SheetKind, v: SheetValues): string[] {
     words.push('--drop-project-done-when', criterion);
   }
 
+  for (const command of lines(v.allow)) {
+    words.push('--allow', command);
+  }
+
   if (v.after) {
     words.push('--take-recommendation-after', v.after);
 
@@ -142,8 +158,8 @@ export function sheetWords(kind: SheetKind, v: SheetValues): string[] {
 }
 
 /** The line the sheet shows under its form, as a person would type it. */
-export function sheetCommand(kind: SheetKind, v: SheetValues): string {
-  return `$ ${SHEET_COMMANDS[kind]} ${sheetWords(kind, v).map(quoted).join(' ')}`;
+export function sheetCommand(kind: SheetKind, v: SheetValues, teamPosture?: string | null): string {
+  return `$ ${SHEET_COMMANDS[kind]} ${sheetWords(kind, v, teamPosture).map(quoted).join(' ')}`;
 }
 
 /** Why the sheet cannot go yet, or null when it can. */

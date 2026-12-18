@@ -1459,6 +1459,10 @@ public sealed partial class TeamRunCommand : AsyncCommand<TeamRunCommand.Setting
 
     private readonly IProjectCheckouts? _checkouts;
 
+    private readonly IRunJournal? _journal;
+    private readonly IQueueService? _queues;
+    private readonly IRunOwnership? _ownership;
+
     public TeamRunCommand(
         ITeamRunner runner,
         IPlatformPaths paths,
@@ -1473,9 +1477,15 @@ public sealed partial class TeamRunCommand : AsyncCommand<TeamRunCommand.Setting
         ReadingProfile reading,
         Loadout.Core.Tasks.ITaskService tasks,
         IProjectCheckouts? checkouts = null,
-        Loadout.Core.Capabilities.ICapabilityOffers? offers = null)
+        Loadout.Core.Capabilities.ICapabilityOffers? offers = null,
+        IRunJournal? journal = null,
+        IQueueService? queues = null,
+        IRunOwnership? ownership = null)
     {
         _checkouts = checkouts;
+        _journal = journal;
+        _queues = queues;
+        _ownership = ownership;
         _runner = runner;
         _paths = paths;
         _processes = processes;
@@ -1549,6 +1559,17 @@ public sealed partial class TeamRunCommand : AsyncCommand<TeamRunCommand.Setting
             "Something that must be true for the run to be done. Repeat it for each. "
             + "The lead must report a verdict and evidence for every one.")]
         public string[] DoneWhen { get; init; } = [];
+
+        /// <summary>Commands every node may run without asking, for this run.</summary>
+        /// <remarks>
+        /// An autonomous run asks nobody, so before this it could not be
+        /// widened at all: the node was refused and the run stopped.
+        /// </remarks>
+        [CommandOption("--allow <COMMAND>")]
+        [Description(
+            "A shell command or tool every node may use without asking, such as \"git apply\" or WebFetch. Repeat it for each. "
+            + "Given as if you had said don't ask again, and still held to where each node may write.")]
+        public string[] Allow { get; init; } = [];
 
         /// <summary>
         /// Leave every one of the project's standing criteria out of this run.
@@ -1715,7 +1736,8 @@ public sealed partial class TeamRunCommand : AsyncCommand<TeamRunCommand.Setting
         TeamCeiling.Decision ceiling,
         Loadout.Models.Configuration.MachineConfig? machine,
         Loadout.Models.Projects.ProjectTeams? projectTeams,
-        IReadOnlyList<string>? taskDoneWhen = null)
+        IReadOnlyList<string>? taskDoneWhen = null,
+        string? goal = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(ceiling);
@@ -1725,7 +1747,7 @@ public sealed partial class TeamRunCommand : AsyncCommand<TeamRunCommand.Setting
             projectHandle,
             team,
             specialists,
-            settings.Goal,
+            goal ?? settings.Goal,
             autonomy,
             settings.DryRun,
             settings.Agent,
@@ -1737,6 +1759,8 @@ public sealed partial class TeamRunCommand : AsyncCommand<TeamRunCommand.Setting
             // What this machine let the team keep of what it asked for. A run
             // does not work this out for itself.
             OutwardAllowed: ceiling.Allowed,
+
+            Allow: [.. settings.Allow.Where(one => !string.IsNullOrWhiteSpace(one))],
 
             Remediation: machine?.Teams.Remediation,
 
@@ -1930,6 +1954,11 @@ public sealed partial class TeamRunCommand : AsyncCommand<TeamRunCommand.Setting
 
         var autonomy = (settings.Autonomy ?? team.Rules.Autonomy).Trim().ToLowerInvariant();
 
+        if (RunAllowances.Parse(settings.Allow).Refused is { Count: > 0 } notAllowed)
+        {
+            return output.Fail(RunAllowances.Explain(notAllowed), ExitCode.InvalidArguments);
+        }
+
         if (autonomy == "manual" && !settings.AllowsPrompting && !settings.DryRun && !Serving(_paths, _processes))
         {
             // Manual mode is a person at every gate. Without one there is
@@ -1978,6 +2007,7 @@ public sealed partial class TeamRunCommand : AsyncCommand<TeamRunCommand.Setting
         }
 
         IReadOnlyList<string>? taskDoneWhen = null;
+        string? taskGoal = null;
 
         if (settings.Task is { Length: > 0 } forTask)
         {
@@ -2000,7 +2030,30 @@ public sealed partial class TeamRunCommand : AsyncCommand<TeamRunCommand.Setting
                 return output.Fail(rejected, ExitCode.InvalidArguments);
             }
 
-            taskDoneWhen = Loadout.Core.Tasks.TaskRuns.Find(forTask, listed.Value!)?.DoneWhen;
+            // The check every launch makes, so this command cannot start a
+            // second run on a task the Tasks screen and Studio would point at
+            // the first. Read only where the services are there to read it.
+            if (_journal is not null && _queues is not null && _ownership is not null)
+            {
+                var runs = await TaskLaunching.RunsAsync(
+                    _journal, _queues, _processes, _ownership, DateTimeOffset.UtcNow, cancellationToken).ConfigureAwait(false);
+
+                if (Loadout.Core.Tasks.TaskLaunches.Assess(
+                        forTask, project.Entry.Slug, listed.Value!,
+                        Loadout.Core.Tasks.TaskLaunches.Besides(TaskLaunching.Following(runs, settings.Follows), settings.WorkIn))
+                    is Loadout.Core.Tasks.TaskLaunch.Existing existing)
+                {
+                    return output.Fail(existing.Offer, ExitCode.AlreadyDone);
+                }
+            }
+
+            // The task's open follow-ups come with it, in the goal and in what
+            // the run is held to, so one run can finish what an idea left.
+            if (Loadout.Core.Tasks.TaskRuns.Find(forTask, listed.Value!) is { } found)
+            {
+                taskDoneWhen = Loadout.Core.Tasks.TaskRuns.DoneWhen(found, listed.Value!);
+                taskGoal = Loadout.Core.Tasks.TaskRuns.WithFollowUps(settings.Goal, found, listed.Value!);
+            }
 
             // The same guard a team queue keeps, asked rather than enforced
             // when a person is starting it: they may have decided.
@@ -2044,7 +2097,7 @@ public sealed partial class TeamRunCommand : AsyncCommand<TeamRunCommand.Setting
 
         var request = Requesting(
             project.Entry.Slug, team, specialists, settings, autonomy, ceiling, machine.Value, manifest.Value?.Teams,
-            taskDoneWhen);
+            taskDoneWhen, taskGoal);
 
         if (request.Standing is { } standing && (standing.Applied.Count > 0 || standing.Dropped.Count > 0))
         {

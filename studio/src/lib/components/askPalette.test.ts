@@ -132,6 +132,42 @@ describe('asking Loadout from the palette', () => {
     expect(box.value).toBe('? how much did I spend');
   });
 
+  it('leaves focus where the person moved it while the plan was starting', async () => {
+    let finish: (said: string) => void = () => {};
+    const approve = vi.fn(() => new Promise<string>((resolve) => { finish = resolve; }));
+    const { box } = setup(async (query) => reply(query, { kind: 'plan', plan: { ...PLAN, team: 'bug-hunt', cap: 25 } }), approve);
+
+    await fireEvent.input(box, { target: { value: '? queue 2 easy tasks and start it' } });
+    await fireEvent.keyDown(box, { key: 'Enter' });
+
+    const button = await screen.findByRole('button', { name: /Approve/ });
+    button.focus();
+    await fireEvent.click(button);
+    await waitFor(() => expect(approve).toHaveBeenCalled());
+
+    const elsewhere = screen.getByRole('button', { name: 'Clear the conversation' });
+    elsewhere.focus();
+    finish('Started.');
+
+    expect(await screen.findByText('Started.')).toBeTruthy();
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it('still puts focus in the box when clicking Approve focused nothing, as in Safari', async () => {
+    const approve = vi.fn(async () => 'Started.');
+    const { box } = setup(async (query) => reply(query, { kind: 'plan', plan: { ...PLAN, team: 'bug-hunt', cap: 25 } }), approve);
+
+    await fireEvent.input(box, { target: { value: '? queue 2 easy tasks and start it' } });
+    await fireEvent.keyDown(box, { key: 'Enter' });
+
+    const button = await screen.findByRole('button', { name: /Approve/ });
+    box.blur();
+    await fireEvent.click(button);
+
+    expect(await screen.findByText('Started.')).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(box));
+  });
+
   it('leaves focus on Approve when approving is refused, since it can be pressed again', async () => {
     const approve = vi.fn(async () => {
       throw new Error('The daemon is not running.');

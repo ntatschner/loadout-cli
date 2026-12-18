@@ -62,6 +62,10 @@ public sealed record TriggerRequest(string Team, string Goal, string? Project = 
 /// takes it, or null for the team's own.
 /// </param>
 /// <param name="Origin">The key of the control that asked, kept with the start's job and never interpreted.</param>
+/// <param name="Allow">
+/// Commands every node may run without asking, one <c>team run --allow</c>
+/// each, or null for none beyond the team's own.
+/// </param>
 /// <remarks>
 /// <para>
 /// Nothing here is checked against anything. Whether that team exists, whether
@@ -91,7 +95,8 @@ public sealed record StartRequest(
     string? Task = null,
     IReadOnlyList<string>? DropProjectDoneWhen = null,
     string? OnTimeout = null,
-    string? Origin = null);
+    string? Origin = null,
+    IReadOnlyList<string>? Allow = null);
 
 /// <summary>A team run the page started, and the job that followed the start.</summary>
 /// <param name="RunId">The run's id, chosen before it began.</param>
@@ -299,9 +304,16 @@ public sealed record ChoosableDoneWhen(string Text, IReadOnlyList<string> Teams)
 /// For a run that left work for later: which follow-ups to accept or dismiss,
 /// such as F1, which is <c>team follow-ups accept</c> or <c>dismiss</c>.
 /// </param>
-/// <param name="Role">For taking back a grant: the role it was given to.</param>
-/// <param name="Rule">For taking back a grant: the rule, as <c>team grants</c> lists it.</param>
 /// <param name="Origin">For a pick-up: the key of the control that asked, kept with its job.</param>
+/// <param name="Role">
+/// For taking back a grant: the role it was given to. For giving one: the one
+/// role to give it to, or nothing for every role.
+/// </param>
+/// <param name="Rule">
+/// For taking back a grant: the rule, as <c>team grants</c> lists it. For
+/// giving one: the command or tool, as the person typed it.
+/// </param>
+/// <param name="Autonomy">For changing how a run behaves: manual, supervised or autonomous.</param>
 /// <remarks>
 /// One shape for all five because they all end the same way: the daemon runs
 /// the command somebody would have typed. Nothing here decides what any of
@@ -326,7 +338,8 @@ public sealed record RunAction(
     IReadOnlyList<string>? FollowUps = null,
     string? Role = null,
     string? Rule = null,
-    string? Origin = null);
+    string? Origin = null,
+    string? Autonomy = null);
 
 /// <summary>
 /// Letting something outside this machine start a run.

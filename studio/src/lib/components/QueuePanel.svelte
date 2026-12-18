@@ -19,6 +19,20 @@
     started: string;
     ended?: string | null;
     by?: string;
+    branch?: string | null;
+    /** Started by hand beside the queue, so none of its limits count it. */
+    alongside?: boolean;
+  }
+
+  /** A batch started by hand with 'team launch', which the daemon starts now, one after another. */
+  export interface QueueBatchRow {
+    tasks: string[];
+    by: string;
+    started: string;
+    left: number;
+    /** Why nothing more is starting for now, such as the cap on runs waiting for an answer. */
+    waiting?: string | null;
+    stop: string;
   }
 
   export interface QueueSettingsRow {
@@ -47,6 +61,8 @@
     window?: QueueWindowRow | null;
     /** When the window being worked in opened, while one is. */
     windowOpened?: string | null;
+    /** A batch started by hand, while one is going. */
+    batch?: QueueBatchRow | null;
   }
 
   export interface QueuePlan {
@@ -86,6 +102,7 @@
   // the one thing here that reaches outside this machine, and it is turned
   // off from the same line that says so.
   import HaloButton from './HaloButton.svelte';
+  import ModePicker from './ModePicker.svelte';
 
   interface Props {
     queue: QueueRead;
@@ -131,14 +148,17 @@
   let timing = $state(false);
   let opensAt = $state('22:00');
   let openFor = $state('8h');
+  /** What each run the window starts does; never manual, since nobody is watching. */
+  let windowPosture = $state<'supervised' | 'autonomous'>('supervised');
 
   function editWindow() {
     opensAt = opening?.at ?? '22:00';
     openFor = opening ? span(opening.lengthMinutes) : '8h';
+    windowPosture = opening?.autonomy === 'autonomous' ? 'autonomous' : 'supervised';
     timing = true;
   }
 
-  const windowWords = $derived([team, '--at', opensAt.trim(), '--for', openFor.trim()]);
+  const windowWords = $derived([team, '--at', opensAt.trim(), '--for', openFor.trim(), '--autonomy', windowPosture]);
 
   async function saveWindow() {
     if ((await act('team queue window', windowWords, `${whose(team)} queue has its window`)) !== false) {
@@ -343,6 +363,12 @@
         <label class="lab" for={`${uid}-for`}>Stays open for</label>
         <input id={`${uid}-for`} class="ls-text" type="text" autocomplete="off" bind:value={openFor} placeholder="8h" />
       </div>
+      <ModePicker
+        label="Each run it starts"
+        options={[{ name: 'supervised', desc: 'holds at the gates the team names' }, { name: 'autonomous', desc: 'holds for nothing, within its caps' }]}
+        selected={windowPosture === 'autonomous' ? 1 : 0}
+        onchange={(name) => (windowPosture = name === 'autonomous' ? 'autonomous' : 'supervised')}
+      />
       <p class="calm small">The daemon has to be running for anything to happen in it.</p>
       <HaloButton label="Save the window" solid cmd={`$ loadout team queue window ${windowWords.join(' ')}`} disabledReason={disabledReason ?? (!opensAt.trim() || !openFor.trim() ? 'Say when it opens and for how long' : undefined)} onpress={() => void saveWindow()} />
     </form>
@@ -367,8 +393,19 @@
 
   {#if going || held}
     <p class="ls-note needs">
-      {going ? `${going.task} is running.` : ''}{held ? ` ${held} held, waiting for an answer.` : ''}
+      {going ? `${going.task} is running${going.alongside ? ', started by hand beside the queue' : ''}${going.branch ? ` on branch ${going.branch}` : ''}.` : ''}{held ? ` ${held} held, waiting for an answer.` : ''}
     </p>
+  {/if}
+
+  {#if queue.batch}
+    {@const batch = queue.batch}
+    <div class="grant on" role="group" aria-label={`The batch on ${whose(team)} queue`}>
+      <p>
+        A batch started by {batch.by} at {at(batch.started)} is starting its tasks now, one after another: <strong>{batch.left} still to start</strong>.
+        {#if batch.waiting}<br /><em class="why">Waiting: {batch.waiting}</em>{/if}
+      </p>
+      <HaloButton label="Stop after the current run" size="small" kind="danger" cmd={`$ ${batch.stop}`} {disabledReason} onpress={() => void act('team queue stop', [team], `The batch on ${whose(team)} queue stops after the run going; the rest stay queued`)} />
+    </div>
   {/if}
 
   {#if !items.length}

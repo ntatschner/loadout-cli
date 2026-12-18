@@ -146,9 +146,15 @@ internal sealed class SessionHistoryService : ISessionHistoryService
 
         var filtered = attributed.Where(session => Matches(session, query));
 
+        // Each conversation once, as it was last seen. A reader that returns
+        // one twice (Codex's subagent rollouts once came back as copies of
+        // their parent) would otherwise repeat it in every list, and Studio,
+        // which keys its rows by agent and id, stops drawing the whole list.
+        // Before the limit, so a repeat does not take a place.
         return OperationResult<IReadOnlyList<AgentSession>>.Ok(
             filtered
                 .OrderByDescending(s => s.LastActive)
+                .DistinctBy(s => (s.Agent, s.SessionId), AgentAndId.Instance)
                 .Take(query.Limit)
                 .ToList());
     }

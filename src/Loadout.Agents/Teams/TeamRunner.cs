@@ -114,6 +114,11 @@ namespace Loadout.Agents.Teams;
 /// For a run picked up after stopping on questions, each question its lead left
 /// open beside the person's answer.
 /// </param>
+/// <param name="Allow">
+/// Commands every node may run without asking, from <c>team run --allow</c>,
+/// beside the team's own <c>allow</c>. Already checked by
+/// <see cref="Core.Teams.RunAllowances"/>.
+/// </param>
 /// <param name="WithoutAnswers">
 /// For such a run, that the person chose to carry on without answering, which
 /// the lead is told rather than left to find the same questions again.
@@ -151,7 +156,8 @@ public sealed record TeamRunRequest(
     string? Follows = null,
     IReadOnlyList<ResumeAnswer>? ResumeAnswers = null,
     bool WithoutAnswers = false,
-    string? RunId = null);
+    string? RunId = null,
+    IReadOnlyList<string>? Allow = null);
 
 /// <summary>
 /// A project's standing done-when criteria as they reach one run.
@@ -604,7 +610,10 @@ public sealed partial class TeamRunner : ITeamRunner
     /// kind. Without the task service a run is still recorded in its own
     /// journal, and only the project's task list goes without it. Without
     /// the run ownership nothing holds a run while it goes, and a run whose
-    /// process died cannot be told from one still going.
+    /// process died cannot be told from one still going. Without the
+    /// installed SDKs a run is not checked against the SDK its repository
+    /// pins, and its nodes find out by failing to build. Without the repository
+    /// hosts a finished run hands over a branch and opens no pull request.
     /// </summary>
     public TeamRunner(
         IAgentLauncher launcher,
@@ -617,7 +626,9 @@ public sealed partial class TeamRunner : ITeamRunner
         Core.Tools.IToolRegistry? tools = null,
         Core.Teams.IRunOwnership? ownership = null,
         TimeProvider? timers = null,
-        Core.Capabilities.ICapabilityOffers? offers = null)
+        Core.Capabilities.ICapabilityOffers? offers = null,
+        Core.Teams.IInstalledSdks? sdks = null,
+        Core.Git.IRepositoryHosts? hosts = null)
     {
         _offers = offers;
         _paths = paths;
@@ -633,12 +644,13 @@ public sealed partial class TeamRunner : ITeamRunner
 
         _watchAsks = new WatchAsksStep(time);
         _workers = new StartWorkersStep(sessions, new ReviewTreeStep(projects, git), fold, git);
-        _open = new OpenRunStep(paths, time, lifetime, projects, sessions, declare);
+        _open = new OpenRunStep(paths, time, lifetime, projects, sessions, declare, sdks, git);
         _limits = new RoundLimitsStep(time, ownership);
-        _leadReport = new LeadReportStep(sessions, new IntegrateStep(projects, git, paths));
+        var integrate = new IntegrateStep(projects, git, paths);
+        _leadReport = new LeadReportStep(sessions, integrate);
         _briefRequests = new BriefRequestsStep(new DecideStep(time));
         _feedback = new FeedbackStep();
-        _close = new CloseRunStep(fold, new MergeStep(projects, git, paths, new TidyStep(git), _workers), declare, offers);
+        _close = new CloseRunStep(fold, new MergeStep(projects, git, paths, new TidyStep(git), _workers, integrate, hosts), declare, offers);
     }
 
     /// <inheritdoc />
@@ -731,7 +743,7 @@ public sealed partial class TeamRunner : ITeamRunner
         // therefore decided that nobody was watching, and a held remedy was
         // refused instead of put to the person sitting in front of the
         // dashboard.
-        var run = new RunContext(autonomy != "autonomous" && console.CanAsk, request.OnTimeout, warnings)
+        var run = new RunContext(console.CanAsk, request.OnTimeout, warnings)
         {
             Request = request,
             Team = team,
@@ -768,8 +780,12 @@ public sealed partial class TeamRunner : ITeamRunner
         // narrower would be four watchers with four chances to miss one. It
         // stops however the run leaves, including the six places that return
         // early.
+        //
+        // Wherever somebody could be asked, not only where the run starts
+        // out asking: an autonomous run made supervised while it is going
+        // has questions to carry from then on, and nothing else would.
         await using var watching = Watching.Start(
-            run.Asking, token => _watchAsks.RunAsync(run, journal, directory, console, token), ct);
+            run.Watched, token => _watchAsks.RunAsync(run, journal, directory, console, token), ct);
 
         if (await _open.RunAsync(run, journal, fromTeam, ct).ConfigureAwait(false) is { } ended)
         {
@@ -2298,8 +2314,10 @@ public sealed partial class TeamRunner : ITeamRunner
         }
 
         /// <summary>What an event says the node is doing, or null for one that says nothing.</summary>
-        private static string? Describe(HeadlessEvent evt) => evt switch
+        internal static string? Describe(HeadlessEvent evt) => evt switch
         {
+            // Claude Code's tool for a schema-bound answer: the report itself.
+            HeadlessToolUse { Tool: "StructuredOutput", FromSubagent: false } => "writing its report",
             HeadlessToolUse use => Cut($"{use.Tool}{Target(use.InputJson)}"
                 + (use.FromSubagent ? " (subagent)" : string.Empty)),
             HeadlessText { FromSubagent: false } text => Cut(FirstLine(text.Text)),

@@ -1,0 +1,12 @@
+headline: 20261007-0900-gold: docs-crew on storefront, supervised: Rewrite the install page.
+now: docs-crew on storefront finished: budget spent: $3.10 of $3.00 · round 1 of 5 · 12m · $3.10 of $3.00
+story:
+  Round 1 of 5
+  lead finished a turn costing $3.10
+  lead ended, exit 0
+  Finished: budget spent: $3.10 of $3.00 - 1 round(s), $3.10
+since 2026-10-07T09:10:00.0000000+00:00:
+  lead finished a turn costing $3.10
+  lead ended, exit 0
+  Finished: budget spent: $3.10 of $3.00 - 1 round(s), $3.10
+totals: 1 round · 12m · $3.10 of $3.00 · 1 node

@@ -407,7 +407,12 @@ internal sealed class NodeSessions
                         .. Standing(team, request.Remediation, request.TrustedRemedies),
                         .. Core.Tools.ToolOffer.For(_tools, role.Id, request.Remediation, request.TrustedTools),
                     ],
-                    Writes: Writes(role.Id)),
+                    Writes: Writes(role.Id, brief),
+
+                    // Whether anybody could be asked, kept beside Ask so that
+                    // a change of autonomy while this node works can work Ask
+                    // out again without guessing who is watching.
+                    Watched: run?.Watched ?? false),
                 ct).ConfigureAwait(false);
 
         var options = new HeadlessOptions(
@@ -418,9 +423,13 @@ internal sealed class NodeSessions
             // Where the gate answers, the agent is not given them: a write it
             // does not accept on its own comes to the gate, which allows what
             // the role allows and refuses what lands outside the scope.
+            //
+            // The same for a shell command that writes by its arguments, cp
+            // or git apply: handed to the agent, it ran unasked and nothing
+            // read where it wrote.
             AllowedTools: policy is null
                 ? allowed
-                : [.. allowed.Where(rule => !NodePermissions.WritesFiles.Contains(rule))],
+                : [.. allowed.Where(rule => !NodePermissions.WritesFiles.Contains(rule) && !NodePermissions.WritesByArguments(rule))],
             DeniedTools: denied,
 
             // Named as the agent addresses a tool on the launcher's own
@@ -489,19 +498,39 @@ internal sealed class NodeSessions
 
     /// <summary>Where a node's file writes may land, whatever its role allows.</summary>
     /// <remarks>
+    /// <para>
     /// The registry's precondition, held at the gate for every node: nothing
     /// of the catalogue but drafts and inbox. The creator and refiner are held
     /// to those two alone, as their role files say: a draft is their whole
     /// deliverable, and a node that wrote elsewhere would be doing other work.
+    /// </para>
+    /// <para>
+    /// A shell command's writes are held, besides, to where a node's tree can
+    /// be: every tree this launcher makes is under its worktrees directory,
+    /// whatever branch it is on. Then the team's own directory, which the
+    /// brief tells a node to keep things in, and the temporary directory for
+    /// scratch. The exact tree is not known here - the launcher finds or
+    /// makes it after this is written - and a path relative to it is judged
+    /// as the node's own anyway.
+    /// </para>
     /// </remarks>
-    private WriteScope Writes(string role)
+    private WriteScope Writes(string role, Brief brief)
     {
         var open = CatalogueOpen();
+        var tree = new List<string> { Path.Combine(_paths.Paths.State, "worktrees") };
+
+        if (brief.TeamDirectory is { Length: > 0 } kept)
+        {
+            tree.Add(kept);
+        }
+
+        tree.Add(Path.GetTempPath());
 
         return new WriteScope(
             [Path.Combine(_paths.Paths.State, "tools")],
             open,
-            CatalogueWriters.Contains(role) ? open : null);
+            CatalogueWriters.Contains(role) ? open : null,
+            tree);
     }
 
     /// <summary>

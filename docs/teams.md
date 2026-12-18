@@ -67,6 +67,14 @@ You can run with no money cap, but you have to say so: `none` wherever a budget
 goes (see below). A missing figure is somebody forgetting one; `none` is
 somebody choosing it, and only the second gets past the refusal.
 
+A run is also refused before it starts anything when the repository pins a .NET
+SDK in `global.json` that this machine does not have, naming the version and
+what is installed. Its nodes would otherwise find out by failing to build, then
+restore with whatever SDK there is and leave every lock file changed. A run
+picked up again is checked in its nodes' own worktrees as well, because that is
+where they carry on building. A worktree made from an older `main` can pin an
+SDK the checkout no longer does. A dry run says so and carries on describing.
+
 **Nodes that may run together do.** A node says how many instances may run at
 once, and whether each gets its own git worktree. Briefing stays sequential,
 because you cannot answer two gates at once, and so does starting, because two
@@ -152,6 +160,91 @@ it could not be read while the run was held.
   the ones this machine has agreed to. In manual and supervised runs that list
   is ignored entirely.
 
+Every place a run can start from offers the choice. In Studio, a schedule
+always sends the posture it shows, including when that is the team's own, and
+a queue's window says which posture each run it starts takes.
+
+### Changing it while the run goes
+
+```
+loadout team autonomy 20261217-0912-ab12 --to autonomous
+```
+
+Or choose it on the run's page in Studio. It lands at two speeds:
+
+1. Its nodes' permission questions follow at once, because whatever answers
+   them reads the run on every question. Made autonomous, a node's next call
+   that no rule covers is refused rather than put to you. Made supervised, it
+   is put to you, where somebody can be asked.
+2. The run's own checkpoints follow from its next round, as a budget change
+   does: briefing the lead, merging, pushing. The run's log says when it took
+   the change.
+
+What it does not change:
+
+- A question already waiting is still yours to answer.
+- A node already working keeps what its brief allowed it. A node briefed while
+  the run was autonomous may still push what its team allows.
+- What a node may run without asking. That is its role's and its grants'; see
+  below.
+- A run nobody can answer does not go manual. It says so and stays as it was.
+
+A finished run is not changed. Pick it up with `team resume --autonomy` instead.
+
+## Commands its nodes may run without asking
+
+A node that needs a command its role does not cover asks. In a supervised run
+you can answer "don't ask again". An autonomous run asks nobody, so before this
+it could not be widened at all: the node was refused, and the run stopped.
+
+Say them before the run starts instead:
+
+```
+loadout team run iterating-project "Fix the login" --allow "git apply" --allow mkdir
+```
+
+A team can carry its own in the team file:
+
+```yaml
+rules:
+  allow: [git apply, mkdir]
+```
+
+Each one is given to every role in the team when the run starts, as if you had
+answered "don't ask again", so it is listed with the run's other grants and
+`team grants revoke` takes it back. Three things it never does:
+
+1. It never reaches past a role's deny list, or past where a node may write.
+2. It never allows a chain: `git status && rm -rf .` is refused, as each part
+   would need allowing on its own.
+3. It never allows an outward action such as `git push`. Those have their own
+   two keys: the team's `outward_allowed_when_autonomous`, and this machine's
+   `team-outward-allowed`.
+
+Studio's run sheet has the same box, one command per line.
+
+A tool can be allowed the same way, by its name as the agent gives it:
+`--allow WebFetch`, or `--allow "WebFetch(https://learn.microsoft.com/*)"` for
+one site. Two kinds are refused: `Agent` and `Task`, because a node never starts
+agents of its own, and an MCP tool, because one can send or publish. Allow an
+MCP tool by answering a node that asks, with the call in front of you.
+
+### While the run goes
+
+```
+loadout team grants allow 20261217-0912-ab12 --allow "git apply" --allow WebFetch
+```
+
+Or use "Allow a command" on the run's page. It is given to every role unless
+you name one with `--role`, and it reaches nodes still running at their next
+call. It is held to the same three limits above. This is the way to widen an
+autonomous run while it goes, since an autonomous run asks nobody.
+
+When a node asks, a permission question offers two ways to stop asking: "don't
+ask again" for the role that asked, and "don't ask any role again" for every
+role in the run. On the command line they are `--answer always` and
+`--answer every-role`.
+
 ## What a run may spend
 
 Three currencies, all optional, all in the team file:
@@ -227,15 +320,20 @@ edit it. So it may ask for things and it may never grant them.
 - **A role starts from its mode's defaults** and lists only how it differs.
   Every mode may read the tree and its history, and none may push, rebase,
   reset, amend or delete a branch or tag. `investigate`, `implement` and
-  `review` may also build and test, with dotnet, npm, cargo, go or pytest.
-  `implement` may edit, `advise` may write a new document, and `review` and
-  `coordinate` change nothing. A role whose deliverable is a commit may commit.
-  A role's own `allowed` and `denied` beat its mode's in either direction, and
-  `defaults: false` under `tools` turns the defaults off. The roles that guard
-  the tool catalogue and the remedies do that, because a shell command is not
-  held to the directories a node is given. Every role used to carry a copy of
-  the whole list, and the copies drifted: four roles could not run the tests
-  their own checks look for.
+  `review` may also build and test, with dotnet, npm, cargo, go or pytest, and
+  fetch the base branch. Every mode may look things up with `loadout task show`,
+  `loadout memory show` and `find`, `loadout docs find` and `loadout
+  instructions`. `implement` may edit, and change its tree from the shell:
+  `mkdir`, `touch`, `cp`, `mv`, `rm`, `git apply`, `git restore`, `git checkout
+  --`, `git mv` and `git rm`. Ten runs in a row had implementers refused `git
+  apply`, `git restore` or `mkdir`; each stopped at the first refusal, as it is
+  told to, and one run in ten merged anything. `advise` may write a new
+  document, and `review` and `coordinate` change nothing. A role whose
+  deliverable is a commit may commit. A role's own `allowed` and `denied` beat
+  its mode's in either direction, and `defaults: false` under `tools` turns the
+  defaults off. The roles that guard the tool catalogue and the remedies do
+  that. Every role used to carry a copy of the whole list, and the copies
+  drifted: four roles could not run the tests their own checks look for.
 - **No node can start a subagent.** Work a node wants done is asked for in its
   report, so that it gets a node, a branch, a review and a line in the journal.
   Claude Code starts a subagent without asking, so being left off a role's
@@ -252,6 +350,16 @@ edit it. So it may ask for things and it may never grant them.
   in their working tree. A node is not given a bare `Write` or `Edit` rule of
   its own, because the agent would then approve a write anywhere without
   asking; an implementer still has edits in its own tree accepted.
+- **A shell command that writes by its arguments is held the same way.**
+  `cp`, `mv`, `mkdir`, `rm`, `git apply` and the rest are never handed to the
+  agent to run unasked, so every call comes to the gate, which reads where it
+  writes. It may write inside Loadout's worktrees directory, where every node's
+  tree is, the team's own directory and the temporary directory, and never the
+  catalogue. A `cd` to a full path is followed; after one that cannot be
+  followed, such as `cd ~`, a relative path is refused. Git Bash's `/c/...`
+  and `/tmp` are read as the Windows paths they are. Before this, the
+  implementer was allowed `cp`, the agent ran it without asking, and `cp x
+  <state>/tools/verified/` got past the catalogue guard.
 - **A shell command is judged part by part.** `cd tree && dotnet test | tail -5`
   runs if every part is one the role allows, and is refused, naming the part, if
   any one is not — so an allowed first word no longer carries whatever follows
@@ -616,11 +724,9 @@ setting aside or dropping, never carrying on. Carrying on would give the lead a
 turn with nothing in it that is the lead's to do, and it would hand the same
 criteria over again.
 
-Not yet: the run cannot push or open the pull request itself. That waits on
-the pull request work in "we need a way to", which will carry it out once you
-grant it. Once a run you ticked off ends done, the merge gate takes each
-node's branch into your repository as before. The combined branch is left
-where it is, for you to delete once it has landed.
+Once a run you ticked off ends done, its work goes where any finished run's
+does: see [Where the work goes](#where-the-work-goes). The combined branch is
+the one it opens the pull request from.
 
 ### Picking up a run that stopped on questions
 
@@ -779,6 +885,57 @@ looks wrong at a glance.
 Every run records which project and path it used, so `team status`, the
 dashboard and the launcher's screen can all say it afterwards. Runs recorded
 before that was written down simply do not show it.
+
+## Where the work goes
+
+A run that ends hands its work over on one branch, and opens a draft pull
+request from it when it finished and may. It does not merge into your checkout.
+
+1. Every node branch with commits is combined onto `teams-<run>`, in a tree of
+   the run's own under this machine's state directory. A run with one such
+   branch hands over that branch. Your checkout is never switched, merged into
+   or moved.
+2. This happens however the run ended, so a run that failed still leaves what
+   it built in one place, and says where.
+3. Only a run that ended done, with every node of its merge gate accepting,
+   goes further: it pushes the branch and opens a **draft** pull request whose
+   body carries the goal, what the lead said it did, and the done-when with
+   how the lead last read each.
+4. Pushing is an outward action. An autonomous run does it only when it was
+   given `git push`: the team names it under `outward_allowed_when_autonomous`,
+   and this machine agrees with `loadout config set team-outward-allowed`. Any
+   other run asks first, and a no leaves the branch where it is.
+5. The host is asked before anything is pushed. A missing or signed-out `gh`
+   is said, and nothing reaches the remote for a pull request that was never
+   going to open.
+
+Whenever it stops short, the run says what is left with the command that does
+it:
+
+```
+loadout team pr 20261216-0930-ab12 --draft
+```
+
+Left without `--node`, `team pr` opens the pull request from the branch the run
+handed over on. After the pull request is opened, the node trees are removed;
+their branches stay, because git cannot tell they are merged into a branch that
+has not landed yet.
+
+A run never merges its own pull request. Reading it is the point.
+
+**Merging into the checkout instead.** Every run did that before, and a team can
+still ask for it:
+
+```yaml
+rules:
+  gates:
+    merge: [reviewer, verifier]
+    deliver: checkout
+```
+
+`deliver` takes `pull-request`, the default, or `checkout`. A queued run already
+works in a worktree of its own, given to it with `--work-in`, so it merges into
+that tree as before and the queue opens its pull request.
 
 ## What a team is for, and how it always works
 
@@ -978,8 +1135,9 @@ reason the remediator is the only role with an interpreter.
 ### Who can run one
 
 Exactly one role: **`role.remediator`**. Every other role in the library may run
-git, `dotnet build` and `dotnet test`, and commands that only read — `ls`,
-`cat`, `grep` and the like — and no interpreter, so it cannot execute a script at all — which
+git, `dotnet build` and `dotnet test`, commands that only read — `ls`,
+`cat`, `grep` and the like — and, when it implements, the file commands above,
+and no interpreter, so it cannot execute a script at all — which
 means that until this role existed the whole harness gated something nothing
 could attempt.
 
@@ -1098,6 +1256,13 @@ there is one account of what happened rather than three that can disagree.
   are all buttons on it.
   Nothing there implements any of that — each button runs the command you would
   have typed, so there is one behaviour rather than two that drift.
+
+  A run's page opens with **Where it stands**: one line saying what the run is
+  doing now, its round, how long it has run, what it has cost and when it was
+  last heard from, then what has happened this round, a sentence each. The
+  sentences are built from the journal by fixed templates, with no model
+  involved, so they say the same thing every time they are read. The runs list
+  carries the same one line for each run.
 
   That sentence was true of the daemon and not of this command until 20
   September 2026. The page drew every one of those controls and `loadout dashboard`
@@ -2534,6 +2699,17 @@ its done-when, so the pieces of a split plan run in order. A loop of afters, or
 an after naming a dropped task, is refused when it is added, because either
 would stall the queue without a word.
 
+**What an idea left for later goes with it.** Accepting an idea turns each
+addition you marked for later into a task of its own, a follow-up of the task
+the idea became. `team run --task` on that task, queued or not, takes its open
+follow-ups with it: their titles go into the goal, each one's done-when into the
+run's, named by the follow-up it came from, and each moves to doing and on to the
+run's end with the task. A follow-up with no done-when is held to being
+finished. The task itself can be done already; the run is then for the
+follow-ups alone, and the task stays done. A session started on the task with
+`--task-id` is told about the follow-ups in the same way, and moves them to doing
+with it.
+
 **A task can be offered what it lacks.** A release task on a project with no
 CI is offered a prerequisite for it, and a queue holds the task on that like any
 other link. A fresh profile closes the prerequisite once it sees the capability.
@@ -2582,6 +2758,56 @@ was spent - goes into the daemon's log and to wherever notices go
 `team queue run-next <team>` starts the next item now, in your terminal, so its
 questions are asked there. It is not held to the window's caps, since you are
 there to see what it costs; one run at a time and the held cap still apply.
+
+### Starting a team on a task now
+
+`team launch` starts a team on a task straight away, in the background, and
+gives your terminal back:
+
+```sh
+loadout team launch --task website/fix-login
+loadout team launch docs-crew --task fix-login --project website
+loadout team launch --task website/fix-login --task website/login-docs --task api/cache
+```
+
+**One task starts at once, beside the queue.** It works in a worktree and
+branch of its own, as a queued run does, so your checkout is untouched, and the
+follow line names the branch. It does not wait for a batch that is already
+going, and it is not counted against the queue's held cap or its window's
+limits, because you asked for it yourself. When it ends, its worktree is put
+away and the branch is kept. The team is this machine's `team-for-tasks`
+setting, `iterating-project` unless you have set one, or the team you name.
+
+**Several tasks go onto the team's queue**, in the order you gave them and in
+front of what was already waiting, and a batch starts working through them at
+once, one after another, without waiting for a window. A task that already has
+a run, or has nothing to run, is left out, with a line saying which and why.
+The batch says what it is waiting on when it can't start the next one, such as
+two runs already waiting for an answer. `team queue stop <team>` stops it after
+the run that is going: that run finishes, and the tasks not yet started stay
+queued for the window or for `run-next`. `team queue list` shows the batch,
+and the stop, whenever one is going.
+
+**A task with no done-when still starts**, with a warning, because you are
+choosing to run it. Nothing holds the run to a finish line, so the lead decides
+when it is done. Only the queue insists on one, so a batch leaves such a task out.
+
+**A task that already has a run is pointed at it.** If a run is going on the
+task, or ended short and is waiting for you, `team launch` says which run and
+how to follow it or deal with it, and starts nothing. `team run --task` does the
+same, so two runs never work on one task by accident. Carrying a stopped run on
+with `--follows` is still allowed.
+
+**The daemon is started if it isn't running**, because it is what starts and
+finishes the runs. `--dry-run` says what would start and what would be left out,
+and changes nothing.
+
+In the terminal launcher's Tasks screen, `t` runs the team on the task under
+the cursor, and `T` asks which team first. Press `m` on several tasks to mark
+them, numbered in the order marked, and `t` runs them all as a batch in that
+order. Each row says when a run is going on its task, starting, or waiting
+for you, and so does `task list`. In Studio, a task's detail has **Run a team**, with **Choose team…** for
+another team, and the task board lets you pick several to run in order.
 
 ### Where the work goes
 

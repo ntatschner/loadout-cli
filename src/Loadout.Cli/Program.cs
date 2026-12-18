@@ -363,6 +363,8 @@ public static class Program
         // the list, and reading what was wrong with a project meant losing the
         // project.
         services.AddSingleton<ILauncherTui, Loadout.Tui.Terminal.TerminalLauncher>();
+        services.AddSingleton<Loadout.Tui.ITeamNames, Loadout.Cli.Commands.TeamNames>();
+        services.AddSingleton<Loadout.Core.Tasks.ITaskRunsNow, Loadout.Cli.Commands.TaskRunsNow>();
         services.AddSingleton<ISetupWizard, SetupWizard>();
         services.AddSingleton<TextLauncher>();
         services.AddSingleton<WorkspaceSavePrompt>();
@@ -888,6 +890,7 @@ public static class Program
             team.AddCommand<TeamEditCommand>("edit");
             team.AddCommand<TeamRemoveCommand>("remove");
             team.AddCommand<TeamRunCommand>("run");
+            team.AddCommand<TeamLaunchCommand>("launch");
             team.AddCommand<TeamResumeCommand>("resume");
             team.AddCommand<TeamHandoverCommand>("handover");
 
@@ -979,6 +982,7 @@ public static class Program
                 queue.AddCommand<TeamQueueSettingsCommand>("settings");
                 queue.AddCommand<TeamQueueRunNextCommand>("run-next");
                 queue.AddCommand<TeamQueueRunNowCommand>("run-now");
+                queue.AddCommand<TeamQueueStopCommand>("stop");
                 queue.AddCommand<TeamQueueWindowCommand>("window");
             });
 
@@ -988,6 +992,7 @@ public static class Program
             {
                 grants.SetDescription("What a run may do without asking you again, and taking that back.");
                 grants.SetDefaultCommand<TeamGrantsCommand>();
+                grants.AddCommand<TeamGrantsAllowCommand>("allow");
                 grants.AddCommand<TeamGrantsRevokeCommand>("revoke");
             });
 
@@ -995,6 +1000,7 @@ public static class Program
             team.AddCommand<TeamMessageCommand>("message");
             team.AddCommand<TeamHaltCommand>("halt");
             team.AddCommand<TeamBudgetCommand>("budget");
+            team.AddCommand<TeamAutonomyCommand>("autonomy");
             team.AddCommand<TeamNameCommand>("name");
             team.AddCommand<TeamPrCommand>("pr");
             team.AddCommand<TeamSayCommand>("say");

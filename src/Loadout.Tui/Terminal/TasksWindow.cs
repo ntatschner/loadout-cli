@@ -10,6 +10,9 @@ namespace Loadout.Tui.Terminal;
 /// <summary>A task somebody chose to start, and whether they wanted the launch sheet first.</summary>
 internal sealed record TaskStart(TaskItem Task, bool WithOptions);
 
+/// <summary>Tasks somebody asked a team to run, in the order marked, and whether they wanted to pick the team.</summary>
+internal sealed record TaskTeam(IReadOnlyList<TaskItem> Tasks, bool ChooseTeam);
+
 /// <summary>
 /// A project's tasks, filtered and sorted with the shared query, with a key to
 /// start a session on one.
@@ -23,6 +26,12 @@ internal sealed record TaskStart(TaskItem Task, bool WithOptions);
 /// <para>
 /// The keys are bound on the list, never on Activate or Accept, which a click
 /// raises: clicking a row chooses it, and must not start a session.
+/// </para>
+/// <para>
+/// 't' asks a team to run the task under the cursor, or every task marked
+/// with 'm', in the order they were marked; 'T' does the same after asking
+/// which team. Either closes with what was asked, and the launcher types
+/// <c>team launch</c> for it, as Studio's Run a team does.
 /// </para>
 /// </remarks>
 internal sealed class TasksWindow : Window
@@ -38,6 +47,20 @@ internal sealed class TasksWindow : Window
     /// <summary>What to start once the screen has closed, or null when nothing was asked for.</summary>
     internal TaskStart? Chosen { get; private set; }
 
+    /// <summary>What a team was asked to run once the screen has closed, or null when nothing was.</summary>
+    internal TaskTeam? Team { get; private set; }
+
+    /// <summary>The tasks marked for a team, by id, in the order they were marked.</summary>
+    internal IReadOnlyList<string> Marked => _marked;
+
+    private readonly List<string> _marked = [];
+
+    private readonly string? _project;
+    private readonly IReadOnlyList<ExistingRun> _going;
+
+    /// <summary>Every task the screen was given, so a marked one filtered out of sight is still run.</summary>
+    private readonly IReadOnlyList<TaskItem> _all;
+
     /// <param name="where">Whose tasks these are, for the title.</param>
     /// <param name="tasks">Every task on the list, done and dropped included: the query decides.</param>
     /// <param name="query">The query it opens with: the saved one, or the default.</param>
@@ -45,8 +68,11 @@ internal sealed class TasksWindow : Window
     /// <param name="time">The clock ages are measured against.</param>
     /// <param name="activity">What was started on each task, for sorting and filtering on runs and launches.</param>
     /// <param name="project">The project's slug, for filtering on project.</param>
-    internal TasksWindow(string where, IReadOnlyList<TaskItem> tasks, string query, IApplication application, TimeProvider? time = null, TaskActivity? activity = null, string? project = null)
+    /// <param name="going">Runs going, starting or waiting for you, for each row to say which is on its task.</param>
+    internal TasksWindow(string where, IReadOnlyList<TaskItem> tasks, string query, IApplication application, TimeProvider? time = null, TaskActivity? activity = null, string? project = null, IReadOnlyList<ExistingRun>? going = null)
     {
+        _project = project;
+        _going = going ?? [];
         ArgumentNullException.ThrowIfNull(tasks);
         ArgumentNullException.ThrowIfNull(application);
 
@@ -78,6 +104,9 @@ internal sealed class TasksWindow : Window
         [
             ("Enter", "start"),
             ("o", "start with options"),
+            ("m", "mark"),
+            ("t", "run a team"),
+            ("T", "choose the team"),
             ("/", "filter"),
             ("s", "sort"),
             ("a", "all"),
@@ -100,7 +129,11 @@ internal sealed class TasksWindow : Window
         list.OnKey(Key.S, Command.Save, () => { Tasks.SortBy(NextSort(Tasks.Sort)); return true; });
         list.OnKey(Key.A, Command.Copy, () => { Tasks.Apply(string.Empty); return true; });
         list.OnKey(Key.R, Command.Undo, () => { Tasks.Apply(TaskFields.DefaultQuery); return true; });
+        list.OnKey(Key.M, Command.Redo, Mark);
+        list.OnKey(Key.T, Command.Replace, () => Run(chooseTeam: false));
+        list.OnKey(Key.T.WithShift, Command.SaveAs, () => Run(chooseTeam: true));
 
+        _all = tasks;
         Tasks.SetItems(tasks);
         list.SetFocus();
     }
@@ -125,9 +158,46 @@ internal sealed class TasksWindow : Window
         return true;
     }
 
-    private static string Row(TaskItem task) =>
-        $"{Shorten(task.Id, 26),-26} {task.State.ToString().ToLowerInvariant(),-8} "
-        + $"{task.DeclaredUtc:yyyy-MM-dd}  {task.Title}";
+    /// <summary>Marks the task under the cursor for a team, or takes the mark off.</summary>
+    private bool Mark()
+    {
+        if (Tasks.Selected is { } task && _marked.RemoveAll(id => id == task.Id) == 0)
+        {
+            _marked.Add(task.Id);
+        }
+
+        Tasks.Apply(Tasks.Query);
+
+        return true;
+    }
+
+    /// <summary>
+    /// Closes with the tasks a team is to run: those marked, in order, or the
+    /// one under the cursor. Which can start is the command's to say, so a
+    /// finished task is passed on and refused there, in its words.
+    /// </summary>
+    private bool Run(bool chooseTeam)
+    {
+        IReadOnlyList<TaskItem> tasks = _marked.Count > 0
+            ? [.. _marked.Select(id => _all.FirstOrDefault(task => task.Id == id)).OfType<TaskItem>()]
+            : Tasks.Selected is { } selected ? [selected] : [];
+
+        if (tasks.Count > 0)
+        {
+            Team = new TaskTeam(tasks, chooseTeam);
+            _application.RequestStop(this);
+        }
+
+        return true;
+    }
+
+    private string Row(TaskItem task) =>
+        $"{(_marked.IndexOf(task.Id) is >= 0 and var at ? $"[{at + 1}]" : string.Empty),-4} "
+        + $"{Shorten(task.Id, 26),-26} {task.State.ToString().ToLowerInvariant(),-8} "
+        + $"{task.DeclaredUtc:yyyy-MM-dd}  {task.Title}"
+        + (_project is not null && TaskLaunches.On(_going, _project, task.Id) is { } run
+            ? $"  ({TaskLaunches.Said(run)})"
+            : string.Empty);
 
     /// <summary>Three dots rather than the one character, for profiles that ask for ASCII only.</summary>
     private static string Shorten(string text, int width) =>

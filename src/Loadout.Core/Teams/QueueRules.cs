@@ -146,7 +146,9 @@ public static class QueueRules
     /// A person asking by hand is not held to a window's caps, because they
     /// are there to see what it costs. One run at a time and the cap on held
     /// runs still apply: both protect the person's own tree and attention,
-    /// whoever started the run.
+    /// whoever started the run. A run marked <see cref="QueueRun.Alongside"/>
+    /// is counted by neither: it works in a worktree of its own, and the
+    /// person who launched it chose to have it going beside the queue.
     /// </remarks>
     public static QueueDecision Next(
         TeamQueue queue,
@@ -157,12 +159,16 @@ public static class QueueRules
         ArgumentNullException.ThrowIfNull(queue);
         ArgumentNullException.ThrowIfNull(tasksOf);
 
-        if (queue.Runs.FirstOrDefault(run => run.State == QueueRunState.Running) is { } running)
+        // A run started by hand alongside the queue is the person's, not the
+        // queue's, and none of the queue's own limits count it.
+        var own = queue.Runs.Where(run => !run.Alongside).ToList();
+
+        if (own.FirstOrDefault(run => run.State == QueueRunState.Running) is { } running)
         {
             return Decided(QueueVerdict.Wait, $"'{running.Task}' is still running, and a queue runs one at a time.");
         }
 
-        var held = queue.Runs.Count(run => run.State == QueueRunState.Held);
+        var held = own.Count(run => run.State == QueueRunState.Held);
 
         if (held >= Math.Max(queue.Settings.HeldCap, 0))
         {
@@ -174,7 +180,7 @@ public static class QueueRules
 
         if (window is not null)
         {
-            var counted = queue.Runs.Where(run => run.StartedUtc >= window.Opened).ToList();
+            var counted = own.Where(run => run.StartedUtc >= window.Opened).ToList();
 
             if (window.CapRuns is { } most && counted.Count >= most)
             {

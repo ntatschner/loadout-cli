@@ -33,7 +33,9 @@ public sealed class MissingHandoffTests
             "starstats", Started, Started.AddMinutes(40), latest: null);
 
         warning.Should().NotBeNull();
-        warning.Should().Contain("loadout handoff create starstats");
+        // 'handoff' takes the project directly. 'handoff create starstats'
+        // reads 'create' as the project and fails on the word after it.
+        warning.Should().EndWith("loadout handoff starstats");
     }
 
     [Fact]

@@ -205,11 +205,21 @@ public sealed class TeamQueueDriver
     /// Takes the next item off a team's queue, under its lock, and prepares it, recording the run as started.
     /// </summary>
     /// <returns>The item and its run record, or the decision when nothing starts.</returns>
+    /// <param name="team">The team whose queue it is.</param>
+    /// <param name="window">The window being worked in, or null when a person asked by hand.</param>
+    /// <param name="by">Who is taking it.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <param name="only">
+    /// Only these items, as <c>project/task</c>, may be taken; null for any.
+    /// A batch launched by hand takes only what was picked for it, so the
+    /// rest of the queue waits for its window.
+    /// </param>
     public async Task<(QueueItem? Item, QueueRun? Run, QueueDecision? Decision, string? Error)> TakeAsync(
         string team,
         QueueWindow? window,
         string by,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyCollection<string>? only = null)
     {
         var loaded = await _queues.LoadAsync(team, ct).ConfigureAwait(false);
 
@@ -233,7 +243,7 @@ public sealed class TeamQueueDriver
             team,
             queue =>
             {
-                decision = QueueRules.Next(queue, lists, window, requires);
+                decision = QueueRules.Next(Narrowed(queue, only), lists, window, requires);
 
                 if (decision.Verdict != QueueVerdict.Start)
                 {
@@ -281,6 +291,180 @@ public sealed class TeamQueueDriver
         run.Branch = prepared.Value.Branch;
 
         return (item, run, decision, null);
+    }
+
+    /// <summary>How an item is named in a batch: <c>project/task</c>.</summary>
+    public static string Key(QueueItem item) => Key(item.Project, item.Task);
+
+    /// <summary>How a task is named in a batch: <c>project/task</c>.</summary>
+    public static string Key(string project, string task) => $"{project.Trim()}/{task.Trim()}";
+
+    /// <summary>
+    /// The queue as <see cref="QueueRules.Next"/> sees it when only some items
+    /// may be taken: the same runs and settings, and only those items.
+    /// </summary>
+    /// <remarks>
+    /// The items are the queue's own, not copies, so the one decided on is the
+    /// one removed from the queue.
+    /// </remarks>
+    internal static TeamQueue Narrowed(TeamQueue queue, IReadOnlyCollection<string>? only) => only is null
+        ? queue
+        : new TeamQueue
+        {
+            Items = [.. queue.Items.Where(item => only.Contains(Key(item), StringComparer.OrdinalIgnoreCase))],
+            Runs = queue.Runs,
+            Settings = queue.Settings,
+            WindowOpened = queue.WindowOpened,
+        };
+
+    /// <summary>
+    /// Starts one task now, by hand, in a worktree and branch of its own,
+    /// beside whatever the queue is doing.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Recorded on the queue as an <see cref="QueueRun.Alongside"/> run, so
+    /// the daemon settles it, lands it and puts its worktree away as it does
+    /// a queued run's, keeping the branch, while none of the queue's limits
+    /// count it. Taken out of the queue if it was waiting there, so it does
+    /// not run twice.
+    /// </para>
+    /// <para>
+    /// Started as a process of its own with nobody at a terminal, so its
+    /// questions go to the dashboard the daemon serves.
+    /// </para>
+    /// </remarks>
+    /// <returns>The run as recorded, with its branch and worktree, or why it could not start.</returns>
+    public async Task<OperationResult<QueueRun>> StartAlongsideAsync(
+        string team,
+        QueueItem item,
+        string by,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+
+        var started = _time.GetUtcNow();
+        var run = new QueueRun
+        {
+            Task = item.Task,
+            Project = item.Project,
+            PrMode = item.PrMode,
+            StartedUtc = started,
+            StartedBy = by,
+            Alongside = true,
+        };
+
+        var recorded = await _queues.UpdateAsync(
+            team,
+            queue =>
+            {
+                if (queue.Runs.Any(one => QueueRules.Same(one.Task, item.Task) && QueueRules.Same(one.Project, item.Project)
+                        && one.State is QueueRunState.Running or QueueRunState.Held))
+                {
+                    return $"'{item.Task}' on {item.Project} already has a run going from {QueueSettling.Whose(team)} queue.";
+                }
+
+                queue.Items.RemoveAll(one => QueueRules.Same(one.Task, item.Task) && QueueRules.Same(one.Project, item.Project));
+                queue.Runs.Add(run);
+
+                return null;
+            },
+            ct).ConfigureAwait(false);
+
+        if (recorded.Failed)
+        {
+            return OperationResult<QueueRun>.Fail(recorded.Error!, ExitCode.AlreadyDone);
+        }
+
+        var prepared = await PrepareAsync(item, started, ct).ConfigureAwait(false);
+
+        if (prepared.Failed)
+        {
+            await EndAsync(team, run, new QueueStanding(QueueRunState.Failed, string.Empty, prepared.Error!, 0m), ct)
+                .ConfigureAwait(false);
+
+            return OperationResult<QueueRun>.Fail(prepared.Error!, prepared.ExitCode);
+        }
+
+        await RecordAsync(team, run, one =>
+        {
+            one.Worktree = prepared.Value.Path;
+            one.Branch = prepared.Value.Branch;
+        }, ct).ConfigureAwait(false);
+
+        run.Worktree = prepared.Value.Path;
+        run.Branch = prepared.Value.Branch;
+
+        return await StartInBackgroundAsync(team, item, run, autonomy: null, ct).ConfigureAwait(false) is { } failed
+            ? OperationResult<QueueRun>.Fail(failed, ExitCode.GeneralFailure)
+            : OperationResult<QueueRun>.Ok(run);
+    }
+
+    /// <summary>
+    /// Starts the next task of a batch launched by hand, when nothing of the
+    /// queue's own is running, and ends the batch once nothing of it is left.
+    /// </summary>
+    /// <returns>A line about what happened, or null when nothing did.</returns>
+    /// <remarks>
+    /// By hand, so a window's caps do not apply; one run at a time and the
+    /// cap on runs waiting for an answer do, and when the second is what
+    /// stops it the batch says so where the queue is shown, rather than
+    /// sitting there looking stuck.
+    /// </remarks>
+    public async Task<string?> DrainAsync(string team, bool firing, CancellationToken ct)
+    {
+        var loaded = await _queues.LoadAsync(team, ct).ConfigureAwait(false);
+
+        if (loaded.Failed || loaded.Value!.Drain is not { } drain || !firing)
+        {
+            return null;
+        }
+
+        var queue = loaded.Value;
+        var left = queue.Items.Count(item => drain.Tasks.Contains(Key(item), StringComparer.OrdinalIgnoreCase));
+
+        if (left == 0)
+        {
+            await _queues.UpdateAsync(team, one =>
+            {
+                one.Drain = null;
+
+                return null;
+            }, ct).ConfigureAwait(false);
+
+            return $"{team} queue: the batch started by {drain.By} has started all of its tasks";
+        }
+
+        var (item, run, decision, error) = await TakeAsync(team, window: null, drain.By, ct, drain.Tasks).ConfigureAwait(false);
+
+        // Waiting behind a run of the queue's own is the batch working as it
+        // should, and says nothing. Stopped by a cap, or with everything left
+        // passed over, is a reason somebody needs to see.
+        var waiting = error ?? (item is null && decision is { Verdict: QueueVerdict.Stop } or { Skipped.Count: > 0 }
+            ? decision!.Reason
+            : string.Empty);
+
+        if (waiting != drain.Waiting)
+        {
+            await _queues.UpdateAsync(team, one =>
+            {
+                if (one.Drain is { } still)
+                {
+                    still.Waiting = waiting;
+                }
+
+                return null;
+            }, ct).ConfigureAwait(false);
+        }
+
+        if (item is null || run is null)
+        {
+            return waiting.Length > 0 && waiting != drain.Waiting ? $"{team} queue: the batch is waiting: {waiting}" : null;
+        }
+
+        return await StartInBackgroundAsync(team, item, run, autonomy: null, ct).ConfigureAwait(false) is { } failed
+            ? $"{team} queue: {item.Task} could not start: {failed}"
+            : $"{team} queue: starting {item.Task} on {item.Project}, from the batch started by {drain.By}";
     }
 
     /// <summary>
@@ -800,6 +984,11 @@ public sealed class TeamQueueDriver
             var opened = window is null ? null : ScheduleService.Window(window, _time.GetUtcNow());
 
             await WindowAsync(team, window, opened, firing, say, tell, ct).ConfigureAwait(false);
+
+            if (await DrainAsync(team, firing, ct).ConfigureAwait(false) is { } drained)
+            {
+                say(drained);
+            }
         }
 
         // Every landing with a pull request, not only a queued run's own: a

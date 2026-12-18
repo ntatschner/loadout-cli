@@ -74,8 +74,9 @@ never is, and it never reaches a log or a diagnostic report.
 ## Skills the project already has
 
 The launcher ships skills of its own, and a session gets them as commands it can
-invoke. `/finishup` is the first: it closes a session honestly and keeps what it
-worked out.
+invoke. `/finishup` is the first: it closes a session honestly, keeps what it
+worked out, and saves it to your workspace. If another session's changes are
+waiting in the same project, it asks before saving those too.
 
 You can add your own. A skill true of everything you do goes in the workspace at
 `global/agents/<agent>/skills/<name>/SKILL.md`; one that's only about a single

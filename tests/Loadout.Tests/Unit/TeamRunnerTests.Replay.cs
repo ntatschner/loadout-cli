@@ -151,7 +151,7 @@ public sealed partial class TeamRunnerTests
 
         ScriptAGatedReplay(git);
 
-        return await RecordAsync(await ReplayRunAsync(git: git));
+        return await RecordAsync(await ReplayRunAsync(team: await CheckoutTeamAsync(), git: git));
     }
 
     /// <summary>The script S2 and S7 share: one implementer through the full merge gate, a node a round.</summary>
@@ -281,7 +281,7 @@ public sealed partial class TeamRunnerTests
         // The implementer is briefed a second time, to resolve.
         _launcher.Script("role.implementer", Init("impl-2"), Result(ImplementerDone(), 0.04m));
 
-        return await RecordAsync(await ReplayRunAsync(git: git));
+        return await RecordAsync(await ReplayRunAsync(team: await CheckoutTeamAsync(), git: git));
     }
 
     /// <summary>S8. Copied from A_question_is_put_to_the_person_and_the_answer_goes_back_to_the_lead.</summary>
@@ -405,7 +405,7 @@ public sealed partial class TeamRunnerTests
         ScriptAGatedReplay(git);
         _launcher.Script("role.implementer", Init("impl-2"), Result(ImplementerDone(), 0.04m));
 
-        return await RecordAsync(await ReplayRunAsync(git: git));
+        return await RecordAsync(await ReplayRunAsync(team: await CheckoutTeamAsync(), git: git));
     }
 
     /// <summary>S15. Copied from With_the_project_s_criteria_and_none_of_its_own_the_lead_still_proposes: criteria.defaults, criteria.agreed.</summary>
@@ -638,7 +638,7 @@ public sealed partial class TeamRunnerTests
 
         ScriptAGatedReplay(git);
 
-        return await RecordAsync(await ReplayRunAsync(git: git));
+        return await RecordAsync(await ReplayRunAsync(team: await CheckoutTeamAsync(), git: git));
     }
 
     /// <summary>

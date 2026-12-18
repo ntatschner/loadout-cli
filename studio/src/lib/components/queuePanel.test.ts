@@ -219,7 +219,23 @@ describe('QueuePanel', () => {
     await fireEvent.input(within(form).getByLabelText('Stays open for'), { target: { value: '6h' } });
     await fireEvent.click(within(form).getByRole('button', { name: 'Save the window' }));
 
-    expect(acted).toEqual([['team queue window', ['builders', '--at', '23:30', '--for', '6h']]]);
+    expect(acted).toEqual([['team queue window', ['builders', '--at', '23:30', '--for', '6h', '--autonomy', 'supervised']]]);
+  });
+
+  it('starts each run in the posture chosen for the window, the one it has when changed', async () => {
+    const { acted } = setup({ window: { at: '22:00', lengthMinutes: 480, autonomy: 'autonomous', open: false } });
+
+    const note = screen.getByRole('group', { name: "When builders' queue runs" });
+    await fireEvent.click(within(note).getByRole('button', { name: 'Change the window' }));
+    const form = screen.getByRole('form', { name: "builders' queue window" });
+    const posture = within(form).getByRole('radiogroup', { name: 'Each run it starts' });
+
+    expect(within(posture).getByRole('radio', { name: /autonomous/ }).getAttribute('aria-checked')).toBe('true');
+
+    await fireEvent.click(within(posture).getByRole('radio', { name: /supervised/ }));
+    await fireEvent.click(within(form).getByRole('button', { name: 'Save the window' }));
+
+    expect(acted).toEqual([['team queue window', ['builders', '--at', '22:00', '--for', '8h', '--autonomy', 'supervised']]]);
   });
 
   it('shows the window it has, open or not, and takes it away', async () => {
@@ -318,5 +334,29 @@ describe('QueuePanel done-when for a task that has none', () => {
 
     expect(proposals).toEqual([]);
     expect(acted).toEqual([['task declare', ['vague', 'open', '--project', 'website', '--done-when=it reads well', '--done-when=it builds']]]);
+  });
+  it('shows a batch started by hand, what it waits on, and stops it after the current run', async () => {
+    const { acted } = setup({
+      runs: [{ task: 'first', project: 'website', run: null, state: 'running', costUsd: 0, started: '2026-10-22T07:00:00Z', branch: 'queue/first-1', alongside: false }],
+      batch: { tasks: ['website/first', 'website/second'], by: 'nigel', started: '2026-10-22T07:00:00Z', left: 1, waiting: '2 run(s) are waiting for an answer.', stop: 'loadout team queue stop builders' },
+    });
+
+    const batch = screen.getByRole('group', { name: "The batch on builders' queue" });
+
+    expect(batch.textContent).toContain('1 still to start');
+    expect(batch.textContent).toContain('Waiting: 2 run(s) are waiting for an answer.');
+    expect(screen.getByText(/first is running on branch queue\/first-1/)).toBeTruthy();
+
+    const stop = within(batch).getByRole('button', { name: 'Stop after the current run' });
+
+    expect(said(stop)).toBe('$ loadout team queue stop builders');
+    await fireEvent.click(stop);
+    expect(acted).toEqual([['team queue stop', ['builders']]]);
+  });
+
+  it('offers no stop when no batch is going', () => {
+    setup();
+
+    expect(screen.queryByRole('button', { name: 'Stop after the current run' })).toBeNull();
   });
 });

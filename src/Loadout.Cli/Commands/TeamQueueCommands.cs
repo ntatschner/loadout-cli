@@ -38,15 +38,26 @@ internal static class TeamQueueing
         IWorkspaceManager workspace,
         IProjectService projects,
         TeamQueueSettings settings,
+        CancellationToken ct) =>
+        await TeamAsync(teams, library, workspace, projects, settings, settings.Team, ct).ConfigureAwait(false);
+
+    /// <summary>The team's name as its queue is kept under, or why there is no team by that name.</summary>
+    public static async Task<(string? Team, string? Refused)> TeamAsync(
+        ITeamCatalogue teams,
+        ISpecialistLibrary library,
+        IWorkspaceManager workspace,
+        IProjectService projects,
+        TeamSettings settings,
+        string name,
         CancellationToken ct)
     {
         var (catalogue, _, _) = await TeamLoading
             .LoadAsync(teams, library, workspace, projects, settings, ct)
             .ConfigureAwait(false);
 
-        return catalogue.Find(settings.Team) switch
+        return catalogue.Find(name) switch
         {
-            null => (null, $"No team named '{settings.Team}'. See what there is with: loadout team list"),
+            null => (null, $"No team named '{name}'. See what there is with: loadout team list"),
             { Template: true } found => (null, $"'{found.Name}' is a template, a shape to copy rather than a team to run."),
             var found => (found.Name, null),
         };
@@ -415,7 +426,10 @@ public sealed class TeamQueueListCommand : AsyncCommand<TeamQueueSettings>
                     started = run.StartedUtc,
                     ended = run.EndedUtc,
                     by = run.StartedBy,
+                    branch = run.Branch.Length > 0 ? run.Branch : null,
+                    alongside = run.Alongside,
                 }),
+                batch = Batch(team, queue),
                 settings = Json(queue.Settings),
                 window = window is null ? null : new
                 {
@@ -435,6 +449,22 @@ public sealed class TeamQueueListCommand : AsyncCommand<TeamQueueSettings>
         output.WriteLine(window is null
             ? $"[dim]No window: its runs start only with[/] loadout team queue run-next {Markup.Escape(team)}"
             : Markup.Escape(TeamScheduleAddCommand.Describe(window, now)));
+
+        if (queue.Drain is { } drain)
+        {
+            var left = Left(queue, drain);
+
+            output.WriteLine(
+                $"[bold]A batch started by {Markup.Escape(drain.By)}[/] at {drain.StartedUtc.ToLocalTime():HH:mm} "
+                + $"is starting its tasks now, one after another: {left} still to start.");
+
+            if (drain.Waiting.Length > 0)
+            {
+                output.WriteLine($"  [yellow]Waiting:[/] {Markup.Escape(drain.Waiting)}");
+            }
+
+            output.WriteLine($"[dim]Stop it after the run going with:[/] {Markup.Escape(StopCommand(team))}");
+        }
 
         if (judged.Count == 0)
         {
@@ -459,7 +489,9 @@ public sealed class TeamQueueListCommand : AsyncCommand<TeamQueueSettings>
                 output.WriteLine(
                     $"  {run.StartedUtc.ToLocalTime():yyyy-MM-dd HH:mm}  {run.State.ToString().ToLowerInvariant(),-8} "
                     + $"{Markup.Escape(run.Task)} on {Markup.Escape(run.Project)}"
+                    + (run.Alongside ? " [dim](by hand)[/]" : string.Empty)
                     + (run.RunId.Length > 0 ? $"  [dim]{Markup.Escape(run.RunId)}[/]" : string.Empty)
+                    + (run.Branch.Length > 0 ? $"  [dim]branch {Markup.Escape(run.Branch)}[/]" : string.Empty)
                     + (run.CostUsd > 0 ? $"  ${run.CostUsd:0.00}" : string.Empty)
                     + (run.Reason.Length > 0 ? $"\n      [dim]{Markup.Escape(run.Reason)}[/]" : string.Empty));
             }
@@ -467,6 +499,24 @@ public sealed class TeamQueueListCommand : AsyncCommand<TeamQueueSettings>
 
         return CommandOutput.Success();
     }
+
+    /// <summary>How a batch started by hand is stopped after the run going.</summary>
+    internal static string StopCommand(string team) => $"loadout team queue stop {team}";
+
+    /// <summary>How many of a batch's tasks are still waiting to start.</summary>
+    internal static int Left(TeamQueue queue, QueueDrain drain) =>
+        queue.Items.Count(item => drain.Tasks.Contains(TeamQueueDriver.Key(item), StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>A batch started by hand, as JSON, or null when there is none.</summary>
+    internal static object? Batch(string team, TeamQueue queue) => queue.Drain is not { } drain ? null : new
+    {
+        tasks = drain.Tasks,
+        by = drain.By,
+        started = drain.StartedUtc,
+        left = Left(queue, drain),
+        waiting = drain.Waiting.Length > 0 ? drain.Waiting : null,
+        stop = StopCommand(team),
+    };
 
     internal static TeamQueue Without(TeamQueue queue, QueueItem item) => new()
     {

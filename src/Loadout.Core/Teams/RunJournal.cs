@@ -469,6 +469,16 @@ public sealed record RunSummary(
     public IReadOnlyList<RunFollowUp> FollowUps { get; init; } = [];
 
     /// <summary>
+    /// The one branch the run handed its work over on, or null for a run that
+    /// made none - every run before delivery, and one that merged into the
+    /// checkout instead.
+    /// </summary>
+    public string? Delivery { get; init; }
+
+    /// <summary>The draft pull request the run opened from <see cref="Delivery"/>, or null where it opened none.</summary>
+    public string? PullRequest { get; init; }
+
+    /// <summary>
     /// What the run handed to a person when nothing left was something it could
     /// do, with each criterion they have since checked, or null where it never
     /// handed anything over.
@@ -1089,6 +1099,8 @@ public sealed class RunJournal : IRunJournal
         // belonged to a wait that ended with the run.
         DateTimeOffset? reopened = null;
         var merged = new List<string>();
+        string? delivery = null;
+        string? pullRequest = null;
         var turns = new List<RunTurn>();
         var timeline = new List<RunRound>();
         var conflicts = 0;
@@ -1186,6 +1198,12 @@ public sealed class RunJournal : IRunJournal
                 // is held to now, and what the page measures the spend against.
                 case "run.budget":
                     (budget, uncapped) = Budgeted(entry, budget, uncapped);
+                    break;
+
+                // Changed while it was going. What the run is now, which is what
+                // picking it up again carries on with.
+                case "run.autonomy":
+                    autonomy = entry.Text("autonomy") ?? autonomy;
                     break;
 
                 // How many rounds in a row have asked for nothing. Two ends
@@ -1441,6 +1459,14 @@ public sealed class RunJournal : IRunJournal
                     resolved = null;
                     break;
 
+                case "delivery.ready" when entry.Text("branch") is { Length: > 0 } branch:
+                    delivery = branch;
+                    break;
+
+                case "delivery.opened" when entry.Text("pullRequest") is { Length: > 0 } opened:
+                    pullRequest = opened;
+                    break;
+
                 case "merge.done" when entry.Text("branch") is { Length: > 0 } branch:
                     if (!merged.Contains(branch, StringComparer.Ordinal))
                     {
@@ -1497,6 +1523,8 @@ public sealed class RunJournal : IRunJournal
             Follows = follows,
             Resolved = resolved,
             FollowUps = RunFollowUps.Fold(events),
+            Delivery = delivery,
+            PullRequest = pullRequest,
             Handover = handover is null
                 ? null
                 : handover with
@@ -1594,6 +1622,8 @@ public sealed class RunJournal : IRunJournal
             "run.reopened" => "picked up again"
                 + (entry.Text("was") is { Length: > 0 } was ? $" (it had ended: {was})" : string.Empty)
                 + (entry.Text("session") is { Length: > 0 } ? ", the lead resuming its own session" : ", with a fresh lead told where it got to"),
+            "run.autonomy" => $"made {entry.Text("autonomy") ?? "something this build does not know"}"
+                + (entry.Text("was") is { Length: > 0 } was ? $", from {was}" : string.Empty),
             "run.budget" => (Uncapped(entry) ? "budget cap taken off" : $"budget set to ${entry.Number("budget"):0.00}")
                 + (entry.Text("by") is { Length: > 0 } by ? $" by {by}" : string.Empty),
             "run.resolved" => $"dealt with: {entry.Text("action")}"
@@ -1626,7 +1656,7 @@ public sealed class RunJournal : IRunJournal
             "node.answered" => (entry.Yes("allowed") ? "was allowed " : "was refused ")
                 + entry.Word("tool")
                 + (entry.Word("chosen") is { } chosen
-                    && chosen.StartsWith("yes, and don't ask again", StringComparison.Ordinal)
+                    && NodePermissions.Remembers(chosen)
                         ? ", and won't be asked again this run"
                         : string.Empty),
             "permission.asked" => (entry.Yes("allowed") ? "allowed " : "refused ")
@@ -1660,8 +1690,19 @@ public sealed class RunJournal : IRunJournal
                     ? $": {string.Join(", ", waiting)}"
                     : string.Empty),
             "gate.refused" => "the merge gate was not satisfied",
+            // The delivery gate asks to push, not to merge, and saying merge
+            // told somebody watching that their checkout was about to move.
+            "gate.opened" when entry.Text("gate") == "deliver"
+                => $"asked to push {entry.Text("branch")} and open a draft pull request",
+            "gate.decided" when entry.Text("gate") == "deliver"
+                => $"push {(entry.Yes("allowed") ? "allowed" : "refused")}",
             "gate.opened" => $"merge gate open for {entry.Text("branch")}",
             "gate.decided" => $"merge {(entry.Yes("allowed") ? "allowed" : "refused")}",
+            "delivery.ready" => $"handed over on {entry.Text("branch")}",
+            "delivery.opened" => $"opened a draft pull request: {entry.Text("pullRequest")}",
+            "delivery.failed" => $"{entry.Text("branch")} could not be delivered: {entry.Text("error")}",
+            "run.allowed" => "may run without asking: "
+                + (entry.Words("rules") is { Count: > 0 } rules ? string.Join(", ", rules) : "nothing"),
             "merge.done" => $"merged {entry.Text("branch")} into {entry.Text("target")}",
             "merge.conflicted" => $"{entry.Text("branch")} conflicted",
             "merge.failed" => $"{entry.Text("branch")} could not be merged: {entry.Text("error")}",

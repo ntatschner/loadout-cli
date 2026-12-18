@@ -171,6 +171,22 @@ public sealed class QueueRulesTests
     }
 
     [Fact]
+    public void A_run_started_by_hand_alongside_counts_against_none_of_the_queues_limits()
+    {
+        var queue = Queue(Item("c"));
+        queue.Settings.HeldCap = 1;
+        queue.Runs.Add(new QueueRun { Task = "a", Project = "website", State = QueueRunState.Running, StartedUtc = Now.AddMinutes(1), Alongside = true });
+        queue.Runs.Add(new QueueRun { Task = "b", Project = "website", State = QueueRunState.Held, StartedUtc = Now.AddMinutes(2), Alongside = true });
+
+        QueueRules.Next(queue, Lists(Ready("c")), window: null).Verdict.Should().Be(QueueVerdict.Start, "neither one at a time nor the held cap counts them");
+        QueueRules.Next(queue, Lists(Ready("c")), new QueueWindow(Now, null, 1)).Verdict.Should().Be(QueueVerdict.Start, "nor a window's cap on runs");
+
+        queue.Runs[0].Alongside = false;
+
+        QueueRules.Next(queue, Lists(Ready("c")), window: null).Verdict.Should().Be(QueueVerdict.Wait, "the queue's own run still holds it");
+    }
+
+    [Fact]
     public void Held_runs_up_to_the_cap_stop_the_queue()
     {
         var queue = Queue(Item("c"));

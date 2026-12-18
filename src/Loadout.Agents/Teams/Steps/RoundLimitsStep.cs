@@ -67,6 +67,14 @@ internal sealed class RoundLimitsStep
                 .ConfigureAwait(false);
         }
 
+        // How it behaves, changed while it was going by `team autonomy` or the
+        // run's page. From here on every checkpoint the run reaches reads the
+        // new one. Its nodes' questions followed already: whatever answers
+        // them reads the same file on every question.
+        if (RunControl.Autonomy(directory) is { } autonomy && autonomy != run.Autonomy)
+        {
+            await ChangeAsync(run, journal, autonomy, ct).ConfigureAwait(false);
+        }
         if (ceiling.Usd is { } spendable && run.Cost >= spendable)
         {
             // Somebody is watching, so the run asks rather than ends:
@@ -155,5 +163,42 @@ internal sealed class RoundLimitsStep
             .ConfigureAwait(false);
 
         return null;
+    }
+
+    /// <summary>Said when a run nobody can answer is asked to go manual.</summary>
+    internal const string ManualUnwatched =
+        "It was asked to go manual, which confirms every step, and nobody can be asked here, so it stays as it was. "
+        + "Pick it up from a terminal or the dashboard to run it manual.";
+
+    /// <summary>
+    /// Takes up an autonomy somebody set while the run was going, or says why
+    /// it cannot.
+    /// </summary>
+    /// <remarks>
+    /// Manual is refused where nobody can be asked: it confirms every step, a
+    /// step nobody confirms is refused, and the run would refuse itself to a
+    /// stop. Said once, with the file left in place, so picking the run up
+    /// somewhere watched takes it up then.
+    /// </remarks>
+    private static async Task ChangeAsync(RunContext run, JournalWriter journal, string autonomy, CancellationToken ct)
+    {
+        if (autonomy == "manual" && !run.Watched)
+        {
+            if (!run.Warnings.Contains(ManualUnwatched))
+            {
+                run.Warnings.Add(ManualUnwatched);
+                run.Console.Note(ManualUnwatched);
+            }
+
+            return;
+        }
+
+        var was = run.Autonomy;
+        run.Autonomy = autonomy;
+
+        await journal.WriteAsync(JournalKinds.RunAutonomy, null, new { autonomy, was, by = "you" }, ct)
+            .ConfigureAwait(false);
+
+        run.Console.Note($"Now {autonomy}, from this round on (was {was}).");
     }
 }

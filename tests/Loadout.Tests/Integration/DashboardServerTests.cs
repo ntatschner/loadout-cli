@@ -223,6 +223,41 @@ public sealed class DashboardServerTests : IAsyncLifetime
         one.GetProperty("said").GetString().Should().Be(AskWording.Rule("Bash(git status:*)"));
     }
 
+    /// <remarks>
+    /// Read through the server for the same reason as grants: "story" has to
+    /// be on the list of reads, or the server takes it for an action.
+    /// </remarks>
+    [Fact]
+    public async Task A_run_is_told_in_sentences_and_listed_with_its_now_line()
+    {
+        var answer = await GetAsync("/api/runs/20260916-1200-aaaa/story?since=2026-09-16T12:00:00Z");
+
+        answer.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var said = JsonDocument.Parse(await answer.Content.ReadAsStringAsync());
+
+        said.RootElement.GetProperty("now").GetString().Should().StartWith("iterating-project");
+        said.RootElement.GetProperty("story").EnumerateArray().Select(one => one.GetString())
+            .Should().Contain("lead was working: Read docs/commands.md");
+        said.RootElement.GetProperty("totals").GetString().Should().Contain("1 node");
+
+        using var listed = JsonDocument.Parse(await (await GetAsync("/api/runs")).Content.ReadAsStringAsync());
+
+        // The same sentence, worked out by the same code; the clock between
+        // the two reads can only move its time and "last heard".
+        listed.RootElement.GetProperty("runs")[0].GetProperty("summary").GetString()
+            .Should().StartWith("iterating-project is working: lead · ").And.Contain(" · $0.00 · last heard ");
+    }
+
+    [Fact]
+    public async Task A_story_for_a_name_that_is_not_a_run_s_says_nothing()
+    {
+        using var said = JsonDocument.Parse(await (await GetAsync("/api/runs/not-a-run/story")).Content.ReadAsStringAsync());
+
+        said.RootElement.GetProperty("story").GetArrayLength().Should().Be(0);
+        said.RootElement.GetProperty("now").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
     [Fact]
     public async Task A_run_s_criteria_are_served_with_how_the_lead_read_them()
     {

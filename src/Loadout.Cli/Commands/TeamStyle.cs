@@ -112,7 +112,7 @@ internal static class TeamStyle
         // Somebody ended it because its driver had gone: dealt with, but not
         // a run that finished on its own, so it should not read as one.
         "run.finished" when Abandoned(entry) => "yellow",
-        "run.started" or "run.finished" or "round.started" or "run.budget" => "bold",
+        "run.started" or "run.finished" or "round.started" or "run.budget" or "run.autonomy" => "bold",
         "node.asked" => "yellow",
         "node.answered" or "permission.asked" => entry.Yes("allowed") ? "green" : "red",
         "node.failed" or "report.unreadable" or "request.refused" or "node.stuck" or "run.stalled" => "red",
@@ -131,20 +131,8 @@ internal static class TeamStyle
     /// whatever its lock says, and asking takes the lock for a moment, so
     /// listing a hundred old runs costs nothing.
     /// </remarks>
-    internal static Liveness LivenessOf(RunSummary run, IRunOwnership ownership, DateTimeOffset now)
-    {
-        if (!run.Running)
-        {
-            return new Liveness.Finished();
-        }
-
-        // The journal's own write time, because a run's last-seen counts node
-        // events only and a lead's turn writes others.
-        var journal = new FileInfo(Path.Combine(run.Directory, "journal.jsonl"));
-        var written = journal.Exists ? new DateTimeOffset(journal.LastWriteTimeUtc, TimeSpan.Zero) : run.LastSeen;
-
-        return RunLiveness.Of(run, ownership.Read(run.Directory), written, now);
-    }
+    internal static Liveness LivenessOf(RunSummary run, IRunOwnership ownership, DateTimeOffset now) =>
+        RunLiveness.Read(run, ownership, now);
 
     /// <summary>Liveness as the word --json gives it.</summary>
     /// <remarks>

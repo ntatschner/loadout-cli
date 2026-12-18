@@ -28,6 +28,9 @@ internal static class LauncherCommands
     /// <summary>Searches tasks, ideas, sessions, team runs and projects at once.</summary>
     internal const string Find = "find";
 
+    /// <summary>Starts a team on tasks from the Tasks screen, in the background or as a batch.</summary>
+    internal const string TeamLaunch = "team launch";
+
     /// <summary>
     /// Starts a session. The sheet collects; the command launches, so a screen
     /// launch and a typed one are the same launch.
@@ -120,6 +123,6 @@ internal static class LauncherCommands
         Editor, Resume, Launch, Clone, NewProject, Instructions, Usage, Launches, ProjectContext, Remove,
         DumpAdd, DumpApply, IdeaList, DumpList,
         IdeaAdd, IdeaRefine, IdeaAnswer, IdeaChoose, IdeaKeep, IdeaDrop, IdeaLater, IdeaImprove, IdeaAccept, IdeaRemove,
-        IdeaDismiss, IdeaMove, IdeaNoteRemove, IdeaType, TaskOffers, ProjectCapabilities,
+        IdeaDismiss, IdeaMove, IdeaNoteRemove, IdeaType, TaskOffers, ProjectCapabilities, TeamLaunch,
     ];
 }

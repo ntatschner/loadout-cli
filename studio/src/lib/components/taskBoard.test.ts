@@ -106,4 +106,36 @@ describe('TaskBoard', () => {
 
     expect(within(screen.getByRole('article', { name: /^Came one/ })).getByText(/Moved here from the workspace-wide list/)).toBeTruthy();
   });
+
+  it('puts each follow-up under the task its idea became, and counts what is open', () => {
+    const shown = render(TaskBoard, {
+      tasks: [
+        { id: 'later-one', title: 'Later one', state: 'open', parent: 'parent' },
+        { id: 'unrelated', title: 'Unrelated', state: 'open' },
+        { id: 'parent', title: 'Parent', state: 'open', followUps: 2 },
+        { id: 'later-two', title: 'Later two', state: 'doing', parent: 'parent' },
+      ] as Task[],
+      where: ['--project', 'p'],
+    });
+
+    const open = Array.from(shown.container.querySelectorAll('.cols .col')[0].querySelectorAll('article')).map((card) => card.getAttribute('aria-label'));
+    expect(open).toEqual(['Unrelated, open', 'Parent, open', 'Later one, open, follow-up of parent']);
+
+    expect(within(screen.getByRole('article', { name: /^Parent/ })).getByText('2 follow-ups open')).toBeTruthy();
+    expect(within(screen.getByRole('article', { name: /^Later two/ })).getByText('Follow-up of parent')).toBeTruthy();
+  });
+
+  it('offers a team on a finished task only while its follow-ups are open', () => {
+    render(TaskBoard, {
+      tasks: [
+        { id: 'parent', title: 'Parent', state: 'done', followUps: 1 },
+        { id: 'finished', title: 'Finished', state: 'done', followUps: 0 },
+      ] as Task[],
+      where: ['--project', 'p'],
+      project: 'p',
+    });
+
+    expect(within(screen.getByRole('article', { name: /^Parent/ })).queryByText('Pick for a team')).toBeTruthy();
+    expect(within(screen.getByRole('article', { name: /^Finished/ })).queryByText('Pick for a team')).toBeNull();
+  });
 });

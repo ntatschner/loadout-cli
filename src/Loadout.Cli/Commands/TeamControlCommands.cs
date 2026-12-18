@@ -79,7 +79,7 @@ public sealed class TeamGateCommand : AsyncCommand<TeamGateCommand.Settings>
         public string? Gate { get; init; }
 
         [CommandOption("--answer <ANSWER>")]
-        [Description("yes, no, always (yes, and don't ask again, where a permission offers it), or one of the options the question offered.")]
+        [Description("yes, no, always (yes, and don't ask this role again, where a permission offers it), every-role (yes, and don't ask any role again), or one of the options the question offered.")]
         public string? Answer { get; init; }
 
         [CommandOption("--instead <TEXT>")]
@@ -198,10 +198,18 @@ public sealed class TeamGateCommand : AsyncCommand<TeamGateCommand.Settings>
         // type "yes, and don't ask again for Bash(git status:*)" at a prompt.
         // And whatever matches an option is recorded as the option, since the
         // node's side compares the two to decide whether to remember it.
-        answer = string.Equals(answer, "always", StringComparison.OrdinalIgnoreCase)
-            && gate.Choices.FirstOrDefault(one => one.StartsWith("yes, and don't ask again", StringComparison.Ordinal))
-                is { } always
-                ? always
+        // "every-role" likewise, for the option that stops asking every role.
+        var shorthand = answer.ToLowerInvariant() switch
+        {
+            "always" => "yes, and don't ask again",
+            "every-role" => "yes, and don't ask any role again",
+            _ => null,
+        };
+
+        answer = shorthand is not null
+            && gate.Choices.FirstOrDefault(one => one.StartsWith(shorthand, StringComparison.Ordinal))
+                is { } remembered
+                ? remembered
                 : gate.Choices.FirstOrDefault(one => string.Equals(one, answer, StringComparison.OrdinalIgnoreCase))
                     ?? answer;
 

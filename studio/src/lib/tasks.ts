@@ -19,6 +19,33 @@ export interface Task {
   hasDetail?: boolean;
   /** 'missing' for open or blocked work without a done-when, 'proposalWaiting' when one is proposed for you to confirm. */
   mark?: string | null;
+  /** The team run on it now, if one is going, starting or waiting for you, as 'task list' reads it. */
+  run?: TaskRun | null;
+  /** The task whose idea left this one for later, when that task is on the same list. */
+  parent?: string | null;
+  /** How many of what its idea left for later are still open. */
+  followUps?: number;
+}
+
+/** A team run on a task now. The id is missing while a run is still starting. */
+export interface TaskRun {
+  id?: string | null;
+  state: 'going' | 'starting' | 'waiting';
+  team?: string | null;
+  branch?: string | null;
+}
+
+/** What a task's card says about the run on it. */
+export function runSaid(run: TaskRun): string {
+  if (run.state === 'waiting') {
+    return 'A team run ended short and is waiting for you';
+  }
+
+  if (run.state === 'starting') {
+    return `A team run is starting${run.branch ? ` on ${run.branch}` : ''}`;
+  }
+
+  return `A team run is going${run.team ? ` (${run.team})` : ''}`;
 }
 
 /** One change of state, as 'task show' gives it. */
@@ -84,6 +111,44 @@ export function showWords(id: string, project: string | null | undefined): strin
 /** The key a task is known by on a board that may hold more than one list, where ids can repeat. */
 export function taskKey(task: Task): string {
   return `${task.project ?? ''}/${task.id}`;
+}
+
+/**
+ * The tasks with each follow-up straight after the task its idea became,
+ * when both are among them, marked as under it. Anything else keeps its
+ * place, so a column reads in the order it did, with each family together.
+ */
+export function nested(tasks: Task[]): { task: Task; under: boolean }[] {
+  const keyOfParent = (task: Task) => (task.parent ? `${task.project ?? ''}/${task.parent}` : null);
+  const here = new Set(tasks.map(taskKey));
+  const placed: { task: Task; under: boolean }[] = [];
+
+  for (const task of tasks) {
+    const parent = keyOfParent(task);
+
+    if (parent && parent !== taskKey(task) && here.has(parent)) {
+      continue;
+    }
+
+    placed.push({ task, under: false });
+
+    for (const child of tasks) {
+      if (child !== task && keyOfParent(child) === taskKey(task)) {
+        placed.push({ task: child, under: true });
+      }
+    }
+  }
+
+  return placed;
+}
+
+/** What a card says about the family it is in, if anything. */
+export function familySaid(task: Task, under: boolean): string {
+  if (task.followUps && task.followUps > 0) {
+    return `${task.followUps} follow-up${task.followUps === 1 ? '' : 's'} open`;
+  }
+
+  return task.parent && !under ? `Follow-up of ${task.parent}` : '';
 }
 
 /** The task a launch sheet opens with, and the project it is on. */

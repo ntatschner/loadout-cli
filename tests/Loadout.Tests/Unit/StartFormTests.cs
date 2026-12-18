@@ -195,6 +195,21 @@ public sealed class StartFormTests
     }
 
     [Fact]
+    public void Commands_allowed_on_the_page_reach_the_command_one_option_each()
+    {
+        var typed = DashboardActions.Starting(new StartRequest(
+            "iterating-project", "fix it", "website", Allow: ["git apply", " ", "mkdir"]));
+
+        var app = new CommandApp<Capture>();
+        Capture.Last = null;
+
+        app.Run([.. typed]).Should().Be(0);
+
+        Capture.Last!.Allow.Should().Equal("git apply", "mkdir");
+        DashboardActions.Starting(Filled()).Should().NotContain(one => one.StartsWith("--allow", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void A_start_for_a_task_reaches_the_command_as_its_task()
     {
         // Without it the run adds a task of its own and the one somebody

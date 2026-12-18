@@ -83,6 +83,18 @@ public sealed partial class TeamRunnerTests : IDisposable
     private static async Task<TeamDefinition> IteratingProjectAsync() =>
         (await new TeamCatalogue().LoadAsync(null, null, await SpecialistsAsync())).Find("iterating-project")!;
 
+    /// <summary>
+    /// The iterating project, merging into the checkout as every run did
+    /// before delivery: what the merge gate's own tests are about.
+    /// </summary>
+    private static async Task<TeamDefinition> CheckoutTeamAsync()
+    {
+        var team = await IteratingProjectAsync();
+        team.Rules.Gates.Deliver = RunDelivery.Checkout;
+
+        return team;
+    }
+
     private async Task<OperationResult<TeamRunOutcome>> RunAsync(
         TeamDefinition? team = null,
         string autonomy = "supervised",
@@ -103,19 +115,24 @@ public sealed partial class TeamRunnerTests : IDisposable
         IRunOwnership? ownership = null,
         CancellationToken ct = default,
         string? follows = null,
-        string? runId = null)
+        string? runId = null,
+        IRepositoryHosts? hosts = null,
+        IReadOnlyList<string>? outward = null,
+        string? projectPath = null)
     {
         return await new TeamRunner(
             _launcher,
             _paths,
             TimeProvider.System,
-            git is null ? null : new FakeProjects("demo", Path.Combine(_root, "repo")),
+            git is null ? null : new FakeProjects("demo", projectPath ?? Path.Combine(_root, "repo")),
             git,
             lifetime,
             tasks,
-            ownership: ownership).RunAsync(
+            ownership: ownership,
+            hosts: hosts).RunAsync(
             new TeamRunRequest("demo", team ?? await IteratingProjectAsync(), await SpecialistsAsync(),
                 "Add --since to loadout usage.", autonomy, dryRun, MaxRounds: rounds, Offline: true,
+                OutwardAllowed: outward,
                 Criteria: criteria, TakeRecommendationAfter: takeRecommendationAfter,
                 Budget: budget, MachineBudget: machineBudget, Task: task, Standing: standing,
                 OnTimeout: onTimeout, Origin: origin, Follows: follows, RunId: runId),
@@ -1422,6 +1439,69 @@ public sealed partial class TeamRunnerTests : IDisposable
 
         options.Permission.Should().Be(HeadlessPermission.AcceptEdits, "its own tree is its to change");
         options.AllowedTools.Should().NotContain("Write", "a bare rule would approve a write anywhere without the gate");
+    }
+
+    [Fact]
+    public async Task A_run_on_a_repository_whose_pinned_sdk_is_missing_starts_nothing()
+    {
+        var repo = Path.Combine(_root, "pinned");
+        Directory.CreateDirectory(repo);
+        File.WriteAllText(Path.Combine(repo, "global.json"), """{ "sdk": { "version": "10.0.405", "rollForward": "disable" } }""");
+
+        var team = await IteratingProjectAsync();
+        var result = await new TeamRunner(
+                _launcher, _paths, TimeProvider.System, new FakeProjects("demo", repo), sdks: new FixedSdks(["10.0.403"]))
+            .RunAsync(new TeamRunRequest("demo", team, await SpecialistsAsync(), "goal", "autonomous"), _console);
+
+        result.Failed.Should().BeTrue();
+        result.Error.Should().Contain("10.0.405").And.Contain("10.0.403");
+        _launcher.Requests.Should().BeEmpty("no node should find out by failing to build");
+    }
+
+    [Fact]
+    public async Task A_run_whose_pinned_sdk_is_installed_starts()
+    {
+        var repo = Path.Combine(_root, "pinned-present");
+        Directory.CreateDirectory(repo);
+        File.WriteAllText(Path.Combine(repo, "global.json"), """{ "sdk": { "version": "10.0.405", "rollForward": "disable" } }""");
+        _launcher.Script("role.project-lead", Init("lead-1"), Result(LeadDone(), 0.05m), Result(LeadDone(), 0.05m));
+
+        var team = await IteratingProjectAsync();
+        var result = await new TeamRunner(
+                _launcher, _paths, TimeProvider.System, new FakeProjects("demo", repo), sdks: new FixedSdks(["10.0.405"]))
+            .RunAsync(new TeamRunRequest("demo", team, await SpecialistsAsync(), "goal", "autonomous"), _console);
+
+        result.Failed.Should().BeFalse(result.Error);
+        _launcher.Requests.Should().NotBeEmpty();
+    }
+
+    private sealed class FixedSdks(IReadOnlyList<string> versions) : IInstalledSdks
+    {
+        public IReadOnlyList<string>? Versions() => versions;
+    }
+
+    [Fact]
+    public async Task An_implementer_s_commands_that_write_by_argument_go_to_the_gate()
+    {
+        _launcher.Script("role.project-lead", Init("lead-1"), Result(LeadRequests(AskImplementer()), 0.05m), Result(LeadDone(), 0.09m));
+        _launcher.Script("role.implementer", Init("impl-1"), Result(ImplementerDone(), 0.03m));
+
+        var outcome = (await RunAsync()).Value!;
+
+        var options = _launcher.Requests.Single(one => one.Request.Specialists?.Contains("role.implementer") == true).Options;
+        var policy = Directory.GetFiles(outcome.Directory!, "policy-implementer*.json")
+            .Select(one => NodePermissions.Read(one)!)
+            .Single();
+
+        // The gate may allow them; the agent may not allow them itself, or
+        // their arguments are never read.
+        policy.Allow.Should().Contain(["Bash(cp :*)", "Bash(git apply:*)", "Bash(mkdir :*)"]);
+        options.AllowedTools.Should().NotContain(["Bash(cp :*)", "Bash(git apply:*)", "Bash(mkdir :*)"]);
+        options.AllowedTools.Should().Contain("Bash(dotnet test:*)", "a command that writes nothing by argument still runs without asking");
+
+        // Held to the places a node's tree can be.
+        policy.Writes!.Tree.Should().Contain(Path.Combine(_paths.Paths.State, "worktrees"));
+        policy.Writes.Tree.Should().NotContain(_paths.Paths.State);
     }
 
     private void CatalogueReachIsOnlyDraftsAndInbox()
@@ -3347,7 +3427,7 @@ public sealed partial class TeamRunnerTests : IDisposable
         // The implementer is briefed a second time, to resolve.
         _launcher.Script("role.implementer", Init("impl-2"), Result(ImplementerDone(), 0.04m));
 
-        var outcome = (await RunAsync(git: git)).Value!;
+        var outcome = (await RunAsync(team: await CheckoutTeamAsync(), git: git)).Value!;
 
         git.Merges.Should().Equal(
             "teams-" + outcome.RunId + "-implementer",
@@ -3372,7 +3452,7 @@ public sealed partial class TeamRunnerTests : IDisposable
 
         ScriptAGatedRun();
 
-        var outcome = (await RunAsync(git: git)).Value!;
+        var outcome = (await RunAsync(team: await CheckoutTeamAsync(), git: git)).Value!;
 
         _console.Confirmations.Should().Contain(one => one.StartsWith("Merge ", StringComparison.Ordinal));
         _console.Kinds.Should().Equal(GateKind.Merge);
@@ -3389,7 +3469,7 @@ public sealed partial class TeamRunnerTests : IDisposable
 
         ScriptAGatedRun();
 
-        var outcome = (await RunAsync(git: git)).Value!;
+        var outcome = (await RunAsync(team: await CheckoutTeamAsync(), git: git)).Value!;
 
         var journal = await File.ReadAllLinesAsync(Path.Combine(outcome.Directory!, "journal.jsonl"));
         journal.Should().Contain(l =>
@@ -3410,7 +3490,7 @@ public sealed partial class TeamRunnerTests : IDisposable
         ScriptAGatedRun();
         _launcher.Script("role.implementer", Init("impl-2"), Result(ImplementerDone(), 0.04m));
 
-        var outcome = (await RunAsync(git: git)).Value!;
+        var outcome = (await RunAsync(team: await CheckoutTeamAsync(), git: git)).Value!;
 
         git.Merges.Should().HaveCount(2, "it is tried again after the resolution and never a third time");
         outcome.Merged.Should().BeEmpty();
@@ -3429,13 +3509,13 @@ public sealed partial class TeamRunnerTests : IDisposable
         ScriptAGatedRun();
         _launcher.Script("role.implementer", Init("impl-2"), Result(ImplementerDone(), 0.04m));
 
-        var quiet = (await RunAsync(git: new FakeGit(Path.Combine(_root, "repo")))).Value!;
+        var quiet = (await RunAsync(team: await CheckoutTeamAsync(), git: new FakeGit(Path.Combine(_root, "repo")))).Value!;
 
         _launcher.Requests.Clear();
         ScriptAGatedRun();
         _launcher.Script("role.implementer", Init("impl-2"), Result(ImplementerDone(), 0.04m));
 
-        var conflicted = (await RunAsync(git: git)).Value!;
+        var conflicted = (await RunAsync(team: await CheckoutTeamAsync(), git: git)).Value!;
 
         conflicted.CostUsd.Should().Be(quiet.CostUsd + 0.04m, "the resolving node's turn is money the run spent");
     }
@@ -4244,6 +4324,11 @@ public sealed partial class TeamRunnerTests : IDisposable
         {
             Declared.Add((projectSlug, id, state, declaredBy, title, note));
 
+            if (Items.FirstOrDefault(one => one.Id == id) is { } listed)
+            {
+                listed.State = state;
+            }
+
             return Task.FromResult(OperationResult<TaskItem>.Ok(new TaskItem { Id = id, State = state }));
         }
 
@@ -4251,8 +4336,11 @@ public sealed partial class TeamRunnerTests : IDisposable
             string? projectSlug, string by, bool apply, CancellationToken ct = default) =>
             throw new NotSupportedException("a team run shortens no title");
 
+        /// <summary>The list as it stands; a declaration moves the one it names.</summary>
+        public List<TaskItem> Items { get; } = [];
+
         public Task<OperationResult<IReadOnlyList<TaskItem>>> ListAsync(string? projectSlug, CancellationToken ct = default) =>
-            Task.FromResult(OperationResult<IReadOnlyList<TaskItem>>.Ok([]));
+            Task.FromResult(OperationResult<IReadOnlyList<TaskItem>>.Ok([.. Items]));
 
         public Task<OperationResult> RemoveAsync(string? projectSlug, string id, CancellationToken ct = default) =>
             Task.FromResult(OperationResult.Ok());

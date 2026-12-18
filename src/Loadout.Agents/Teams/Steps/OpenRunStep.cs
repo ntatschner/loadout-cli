@@ -38,6 +38,8 @@ internal sealed class OpenRunStep
     private readonly Core.Projects.IProjectService? _projects;
     private readonly NodeSessions _sessions;
     private readonly DeclareStep _declare;
+    private readonly IInstalledSdks? _sdks;
+    private readonly Core.Git.IGitManager? _git;
 
     public OpenRunStep(
         IPlatformPaths paths,
@@ -45,7 +47,9 @@ internal sealed class OpenRunStep
         IChildLifetime? lifetime,
         Core.Projects.IProjectService? projects,
         NodeSessions sessions,
-        DeclareStep declare)
+        DeclareStep declare,
+        IInstalledSdks? sdks = null,
+        Core.Git.IGitManager? git = null)
     {
         _paths = paths;
         _time = time;
@@ -53,6 +57,8 @@ internal sealed class OpenRunStep
         _projects = projects;
         _sessions = sessions;
         _declare = declare;
+        _sdks = sdks;
+        _git = git;
     }
 
     /// <summary>
@@ -199,6 +205,23 @@ internal sealed class OpenRunStep
                 $"{broken.Count} file(s) in this team's directory are not readable as a remedy "
                 + $"({string.Join(", ", broken)}). Nothing will offer them and nothing can run "
                 + "them, and something wrote them meaning to register a fix.");
+        }
+
+        // Before anything is made or anyone started. A repository pinning an
+        // SDK this machine lacks is a run whose every node fails to build,
+        // then restores with the SDK it has and rewrites the lock files. A
+        // dry run says so and goes on describing.
+        if (_sdks is not null
+            && await PathAsync(request, ct).ConfigureAwait(false) is { } repository
+            && _sdks.Versions() is { } installed
+            && await SdkRefusalAsync(repository, installed, resuming, ct).ConfigureAwait(false) is { } missing)
+        {
+            if (!request.DryRun)
+            {
+                return (OperationResult<TeamRunOutcome>.Fail(missing, ExitCode.ConfigurationInvalid), null);
+            }
+
+            warnings.Add(missing);
         }
 
         var leadNode = team.Nodes[team.Lead];
@@ -363,6 +386,8 @@ internal sealed class OpenRunStep
                         : null,
                 },
                 ct).ConfigureAwait(false);
+
+            await AllowAsync(request, team, directory, journal, ct).ConfigureAwait(false);
 
             // The run carried on from names this one, so either end of the
             // link can be found from the other. Whatever was decided about it
@@ -559,6 +584,49 @@ internal sealed class OpenRunStep
     /// said where it went is worth more than one that says where it would go
     /// today.
     /// </remarks>
+    /// <summary>
+    /// Why the run cannot build, or null: the checkout's pinned SDK, which new
+    /// nodes branch from, and for a run picked up again the pin in each
+    /// worktree its nodes already have, which is where they carry on building.
+    /// </summary>
+    /// <remarks>
+    /// Checking only the checkout refused a resume for a stale branch there
+    /// while the run's own worktrees pinned an installed SDK, and would let
+    /// through one whose worktrees pinned a missing one.
+    /// </remarks>
+    private async Task<string?> SdkRefusalAsync(
+        string repository, IReadOnlyList<string> installed, RunResumption? resuming, CancellationToken ct)
+    {
+        if (PinnedSdk.Refusal(repository, installed) is { } missing)
+        {
+            return missing;
+        }
+
+        if (resuming is not { Branches.Count: > 0 } || _git is null)
+        {
+            return null;
+        }
+
+        var trees = await _git.ListWorktreesAsync(repository, ct).ConfigureAwait(false);
+
+        if (trees.Failed)
+        {
+            return null;
+        }
+
+        var branches = resuming.Branches.Values.ToHashSet(StringComparer.Ordinal);
+
+        foreach (var tree in trees.Value!.Where(one => !one.IsPrimary && one.Branch is { } branch && branches.Contains(branch)))
+        {
+            if (PinnedSdk.Refusal(tree.Path, installed) is { } pinned)
+            {
+                return $"The worktree for {tree.Branch} ({tree.Path}) carries on this run, and: {pinned}";
+            }
+        }
+
+        return null;
+    }
+
     private async Task<string?> PathAsync(TeamRunRequest request, CancellationToken ct)
     {
         if (_projects is null)
@@ -584,5 +652,43 @@ internal sealed class OpenRunStep
         var resolution = await _projects.ResolveAsync(request.ProjectHandle, ct).ConfigureAwait(false);
 
         return resolution.Value?.Entry.Slug ?? request.ProjectHandle;
+    }
+
+    /// <summary>
+    /// Gives every role in the team the commands the team and the person
+    /// allowed up front, as grants the run's page lists and can take back.
+    /// </summary>
+    /// <remarks>
+    /// The clock is read only where there is something to give, so a run with
+    /// nothing allowed reads it exactly as often as it did before.
+    /// </remarks>
+    private async Task AllowAsync(
+        TeamRunRequest request,
+        TeamDefinition team,
+        string directory,
+        JournalWriter journal,
+        CancellationToken ct)
+    {
+        var fromTeam = RunAllowances.Parse(team.Rules.Allow).Rules;
+        var fromRun = RunAllowances.Parse(request.Allow).Rules;
+        var rules = fromTeam.Concat(fromRun).Distinct(StringComparer.Ordinal).ToList();
+
+        if (rules.Count == 0)
+        {
+            return;
+        }
+
+        var now = _time.GetUtcNow();
+        var roles = team.Nodes.Values.Select(node => node.Role).Distinct(StringComparer.Ordinal).ToList();
+
+        foreach (var role in roles)
+        {
+            foreach (var rule in rules)
+            {
+                RunGrants.Agree(directory, role, rule, now);
+            }
+        }
+
+        await journal.WriteAsync("run.allowed", null, new { rules, fromTeam, fromRun, roles }, ct).ConfigureAwait(false);
     }
 }
