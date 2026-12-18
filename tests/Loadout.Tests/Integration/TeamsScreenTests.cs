@@ -130,6 +130,39 @@ public sealed class TeamsScreenTests
         Rows(window).Should().Equal(expected);
     }
 
+    /// <summary>
+    /// The launcher hands the window the dashboard's own question about who
+    /// holds a run, so a run whose driver has gone reads as not responding in
+    /// both rather than as live in one.
+    /// </summary>
+    [Fact]
+    public void A_run_whose_driver_has_gone_reads_not_responding_as_on_the_dashboard()
+    {
+        var run = Run("20260916-1200-aaaa", "bug-hunt", finished: null);
+        IReadOnlyList<RunSummary> runs = [run];
+
+        var ownership = new Loadout.Tests.Fakes.FakeRunOwnership()
+            .Script(run.Directory, new OwnerReading.Free(LastOwner: null));
+
+        using IApplication app = Application.Create();
+
+        app.Init(DriverRegistry.Names.ANSI);
+        app.Screen = new Rectangle(0, 0, Width, Height);
+
+        using var window = new TeamsWindow(
+            runs, Read(runs), live: false, app, time: new Clock(Noon),
+            liveness: TerminalLauncher.TeamsLiveness(ownership));
+
+        app.Begin(window);
+        app.LayoutAndDraw();
+
+        Liveness gone = new Liveness.NotResponding(null);
+
+        Rows(window).Should().Equal(RunNarrative.Now(run, Noon, gone, RunAttention.For(run, Noon, gone)));
+        Rows(window).Single().Should().Contain("is not responding");
+        ownership.Asked.Should().Contain(run.Directory);
+    }
+
     [Fact]
     public void The_selected_run_s_story_is_told_in_the_detail_pane()
     {
