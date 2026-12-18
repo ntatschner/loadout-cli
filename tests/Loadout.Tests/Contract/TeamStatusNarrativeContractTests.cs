@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using FluentAssertions;
+using Loadout.Models;
 using Xunit;
 
 namespace Loadout.Tests.Contract;
@@ -70,9 +71,66 @@ public sealed class TeamStatusNarrativeContractTests
 
         var refused = await loadout.RunAsync("team", "status", Live, "--since", "the-other-day");
 
-        refused.ExitCode.Should().NotBe(0);
+        refused.ExitCode.Should().Be((int)ExitCode.InvalidArguments, refused.StandardError);
         Words(refused.StandardOutput + refused.StandardError).Should().Contain("is not a time");
     }
+
+    [BuiltCliFact]
+    public async Task Since_without_a_run_is_refused()
+    {
+        using var loadout = await PlantAsync();
+
+        var refused = await loadout.RunAsync("team", "status", "--since", "14:30");
+
+        refused.ExitCode.Should().Be((int)ExitCode.InvalidArguments, refused.StandardOutput + refused.StandardError);
+        Words(refused.StandardOutput + refused.StandardError).Should().Contain("it needs a run");
+    }
+
+    [BuiltCliFact]
+    public async Task Since_as_a_local_time_of_day_tells_the_story_from_then()
+    {
+        using var loadout = await PlantAsync();
+
+        // A time of day is today's date on the reader's clock, so this run's
+        // journal is written around the previous local minute: one event half
+        // a minute before it, one ten seconds after, both already past. In the
+        // first minute of the day the previous minute is yesterday's, which a
+        // time of day cannot name, so wait it out.
+        const string today = "20261218-0900-ef56";
+        var now = DateTimeOffset.Now;
+
+        if (now.Hour == 0 && now.Minute == 0)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(61 - now.Second));
+            now = DateTimeOffset.Now;
+        }
+
+        var since = new DateTimeOffset(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, now.Offset).AddMinutes(-1);
+
+        var directory = Path.Combine(State(loadout.Home), "teams", "runs", today);
+        Directory.CreateDirectory(directory);
+        await File.WriteAllLinesAsync(Path.Combine(directory, "journal.jsonl"),
+        [
+            Event(since.AddMinutes(-2), null, "run.started", """{"team":"iterating-project","goal":"Add --since","autonomy":"supervised","rounds":3,"project":"storefront"}"""),
+            Event(since.AddMinutes(-2).AddSeconds(1), null, "round.started", """{"round":1}"""),
+            Event(since.AddMinutes(-2).AddSeconds(2), "lead", "node.launched", """{"role":"role.project-lead"}"""),
+            Event(since.AddSeconds(-30), "lead", "node.turn", """{"round":1,"turns":4,"cost":0.42}"""),
+            Event(since.AddSeconds(10), "lead", "node.doing", """{"doing":"writing the contract test"}"""),
+        ]);
+
+        var told = await loadout.RunAsync(
+            "team", "status", today, "--since", since.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture));
+
+        told.ExitCode.Should().Be(0, told.StandardError);
+
+        var words = Words(told.StandardOutput);
+
+        words.Should().Contain("lead was working: writing the contract test");
+        words.Should().NotContain("finished a turn costing", "the turn ended before the local time asked for");
+    }
+
+    private static string Event(DateTimeOffset at, string? node, string kind, string data) =>
+        $$"""{"at":"{{at.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss+00:00", System.Globalization.CultureInfo.InvariantCulture)}}","run":"r","node":{{(node is null ? "null" : $"\"{node}\"")}},"kind":"{{kind}}","data":{{data}}}""";
 
     [BuiltCliFact]
     public async Task Json_carries_the_summary_and_the_story_beside_every_field_it_had()

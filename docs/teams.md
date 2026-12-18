@@ -1197,17 +1197,21 @@ there is one account of what happened rather than three that can disagree.
   what it has cost. A run whose process has gone still gets its line, saying it
   is not responding, because that is the one you need to see.
   `loadout team status <run>` gives the whole record: where each node got to,
-  what it is doing now, what it cost. Add `--since 14:30`, or an ISO 8601 time
-  such as `2026-12-18T14:30:00Z`, for the run's story from then on, a sentence
-  for each thing that happened, and its totals. Anything that is not a time is
-  refused. In `--json`, each run carries its line as `summary` and its story,
-  from the current round unless `--since` says otherwise, as `story`. Once a run has merged, it also says which branch the work went into
-  and whether that has been pushed. A run never pushes, so straight after one
-  the answer is no, and the next step is yours: push the branch, or move the
-  work onto a branch of its own and open a pull request. It checks against
-  what git last fetched and never touches the network, so a change that
-  reached the remote by a squash-merged pull request still reads as not
-  pushed.
+  what it is doing now, what it cost. Once a run has merged, it also says which
+  branch the work went into and whether that has been pushed. A run never
+  pushes, so straight after one the answer is no, and the next step is yours:
+  push the branch, or move the work onto a branch of its own and open a pull
+  request. It checks against what git last fetched and never touches the
+  network, so a change that reached the remote by a squash-merged pull request
+  still reads as not pushed.
+  Add `--since 14:30`, or an ISO 8601 time such as `2026-12-18T14:30:00Z`, for
+  the run's story from then on, a sentence for each thing that happened, and
+  its totals. `--since` needs a run, and anything that is not a time is
+  refused.
+  `loadout team status --json` without a run does not list the live runs: it
+  gives the most recent run, finished or not, as `team status <run> --json`
+  would. Either way the run carries its line as `summary` and its story, from
+  the current round unless `--since` says otherwise, as `story`.
 - `loadout dashboard` — a page on this machine, live, at a loopback address
   you sign in to (see below). It watches and it acts: starting a
   team, answering a gate, holding a run, stopping one, renaming its room,
