@@ -67,6 +67,9 @@ public sealed class TerminalLauncher : ILauncherTui
     private readonly ISessionHistoryService _sessions;
     private readonly IManagerInventory _manager;
     private readonly IRunJournal _runs;
+
+    /// <summary>Who holds each run, so the Teams window says a dead run is dead as the dashboard does; null where nothing could say.</summary>
+    private readonly Loadout.Core.Teams.IRunOwnership? _ownership;
     private readonly ISpeech _speech;
     private readonly IInstructionService _instructions;
     private readonly IGitManager _git;
@@ -124,8 +127,10 @@ public sealed class TerminalLauncher : ILauncherTui
         Loadout.Core.About.IAboutService about,
         Loadout.Core.Capabilities.ICapabilityOffers? offers = null,
         ITeamNames? teamNames = null,
-        Loadout.Core.Tasks.ITaskRunsNow? runsNow = null)
+        Loadout.Core.Tasks.ITaskRunsNow? runsNow = null,
+        Loadout.Core.Teams.IRunOwnership? ownership = null)
     {
+        _ownership = ownership;
         _runsNow = runsNow;
         _teamNames = teamNames;
         _about = about;
@@ -1248,7 +1253,9 @@ public sealed class TerminalLauncher : ILauncherTui
                 await ReadRunsAsync(ct).ConfigureAwait(false),
                 ReadRunsAsync,
                 _reading.MayRefreshItself,
-                application);
+                application,
+                liveness: LivenessOf,
+                events: id => _runs.Read(id) is { Succeeded: true } read ? read.Value : null);
 
             await application.RunAsync(window, ct).ConfigureAwait(false);
 
@@ -1265,6 +1272,15 @@ public sealed class TerminalLauncher : ILauncherTui
 
         Pause();
     }
+
+    /// <summary>
+    /// Whether anything still drives a run, the way the dashboard asks it:
+    /// finished once it has ended, live where nothing can say who holds it.
+    /// </summary>
+    private Loadout.Core.Teams.Liveness LivenessOf(RunSummary run, DateTimeOffset now) =>
+        !run.Running ? new Loadout.Core.Teams.Liveness.Finished()
+            : _ownership is null ? new Loadout.Core.Teams.Liveness.Live()
+            : Loadout.Core.Teams.RunLiveness.Read(run, _ownership, now);
 
     /// <summary>
     /// The runs on this machine, newest first, each folded into where it got

@@ -89,8 +89,83 @@ public sealed class TeamsScreenTests
 
         // Not only as a colour, for the reason the dashboard has it: a state
         // somebody has to see the colour of is a state some people cannot read.
-        rows.Should().Contain(line => line.Contains("running", StringComparison.Ordinal));
-        rows.Should().Contain(line => line.Contains("done", StringComparison.Ordinal));
+        // The words are the run's summary line now, which says a run still
+        // going is between turns and one that ended is finished.
+        rows.Should().Contain(line => line.Contains("is between turns", StringComparison.Ordinal));
+        rows.Should().Contain(line => line.Contains("finished: done", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The window and the dashboard say the same sentence about the same run,
+    /// because both make it with one call at one clock.
+    /// </summary>
+    [Fact]
+    public void Each_run_s_line_is_the_summary_the_dashboard_gives_for_it()
+    {
+        IReadOnlyList<RunSummary> runs =
+        [
+            Run("20260916-1200-aaaa", "bug-hunt", finished: null) with { Project = "loadout-cli", RoundLimit = 6, BudgetUsd = 5m },
+            .. Runs().Skip(1),
+        ];
+
+        using IApplication app = Application.Create();
+
+        app.Init(DriverRegistry.Names.ANSI);
+        app.Screen = new Rectangle(0, 0, Width, Height);
+
+        using var window = new TeamsWindow(runs, Read(runs), live: false, app, time: new Clock(Noon));
+
+        app.Begin(window);
+        app.LayoutAndDraw();
+
+        var expected = runs
+            .Select(run =>
+            {
+                Liveness liveness = run.Running ? new Liveness.Live() : new Liveness.Finished();
+
+                return RunNarrative.Now(run, Noon, liveness, RunAttention.For(run, Noon, liveness));
+            })
+            .ToList();
+
+        Rows(window).Should().Equal(expected);
+    }
+
+    [Fact]
+    public void The_selected_run_s_story_is_told_in_the_detail_pane()
+    {
+        var run = Run("20260916-1200-aaaa", "bug-hunt", finished: null);
+        IReadOnlyList<RunSummary> runs = [run];
+
+        IReadOnlyList<RunEvent> events =
+        [
+            Event(Noon.AddMinutes(-30), null, JournalKinds.RunStarted, """{"team":"bug-hunt","goal":"make the thing work"}"""),
+            Event(Noon.AddMinutes(-29), "lead", JournalKinds.NodeLaunched, """{"role":"role.project-lead"}"""),
+            Event(Noon.AddMinutes(-5), "implementer-1", JournalKinds.NodeDoing, """{"doing":"Read src/Program.cs"}"""),
+        ];
+
+        using IApplication app = Application.Create();
+
+        app.Init(DriverRegistry.Names.ANSI);
+        app.Screen = new Rectangle(0, 0, Width, Height);
+
+        using var window = new TeamsWindow(runs, Read(runs), live: false, app, time: new Clock(Noon), events: _ => events);
+
+        app.Begin(window);
+        app.LayoutAndDraw();
+
+        var story = RunNarrative.For(run, events, Noon, new Liveness.Live(), RunAttention.For(run, Noon, new Liveness.Live())).Story;
+
+        story.Should().NotBeEmpty("a story with nothing in it would pass whatever the pane drew");
+
+        Until(app, () => story.All(line => Detail(window).Contains(line, StringComparison.Ordinal)))
+            .Should().BeTrue($"the pane should tell the story; it showed:\n{Detail(window)}");
+    }
+
+    private static RunEvent Event(DateTimeOffset at, string? node, string kind, string data)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(data);
+
+        return new RunEvent(at, node, kind, document.RootElement.Clone());
     }
 
     [Fact]
@@ -154,11 +229,11 @@ public sealed class TeamsScreenTests
     {
         using var window = Built(Runs());
 
-        Rows(window)[0].Should().Contain("running");
+        Rows(window)[0].Should().Contain("is between turns");
 
         window.Show([Run("20260916-1200-aaaa", "bug-hunt", finished: Noon.AddMinutes(9), ended: "done")]);
 
-        Rows(window)[0].Should().Contain("done");
+        Rows(window)[0].Should().Contain("finished: done");
     }
 
     [Theory]
