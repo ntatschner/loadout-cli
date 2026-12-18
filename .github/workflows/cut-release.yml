@@ -1,0 +1,202 @@
+name: Cut a release
+
+# A release from the Actions page, doing by itself what a person otherwise does
+# at a terminal: move the version, tag main, and start the release.
+#
+# It does not replace the Release workflow, it starts it. Tags and pushes made
+# with this run's own token start no workflows, which GitHub does so one run
+# cannot set off another by accident; a workflow_dispatch is the exception. So
+# this pushes, then dispatches CI on main (when the commit has no CI run yet)
+# and Release on the new tag. Release dispatched on a tag behaves exactly as it
+# does for a pushed tag: it waits for main's CI on that commit and promotes
+# what CI built.
+
+run-name: >-
+  ${{ inputs.dry-run && 'Preview: ' || '' }}cut a ${{ inputs.kind }} release${{ inputs.version != '' && format(' ({0})', inputs.version) || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: >-
+          What it carries. feature: something new, minor (0.4.2 to 0.5.0).
+          fix: repairs only, patch (0.4.2 to 0.4.3). breaking: major. exact:
+          the version below.
+        type: choice
+        options: [feature, fix, breaking, exact]
+        default: feature
+      version:
+        description: >-
+          The version, such as 0.135.0. Needed for exact. Otherwise optional,
+          and refused unless it is what the kind works out.
+        required: false
+        default: ''
+      summary:
+        description: >-
+          Two or three sentences for the release page, written to somebody
+          deciding whether to update. The pull requests are listed after it.
+        required: true
+      dry-run:
+        description: Work it all out and show it, but push, tag and start nothing.
+        type: boolean
+        default: false
+
+# One at a time: two runs would both read the same newest tag.
+concurrency:
+  group: cut-release
+  cancel-in-progress: false
+
+jobs:
+  cut:
+    name: Version, tag and start the release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # contents to push the release commit and the tag; actions to start CI and
+    # Release.
+    permissions:
+      contents: write
+      actions: write
+
+    steps:
+      - name: Refuse anywhere but main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run this from main. Release promotes main's CI build, so a release cut from $GITHUB_REF_NAME would have nothing to ship."
+          exit 1
+
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Work out the version
+        id: version
+        env:
+          KIND: ${{ inputs.kind }}
+          ASKED: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          refuse() { echo "::error::$1" >&2; exit 1; }
+
+          newest=$(git tag -l 'v[0-9]*' --sort=-v:refname | head -1)
+          [ -n "$newest" ] || refuse "There is no release tag to count on from."
+          newest=${newest#v}
+
+          next=$(bash build/next-version.sh "$newest" "$KIND" "$ASKED")
+
+          git rev-parse -q --verify "refs/tags/v$next" >/dev/null &&
+            refuse "v$next already exists."
+
+          # What main declares decides whether there is a release commit to
+          # make. Still the newest release: move it. Already the new version,
+          # because somebody merged a release pull request: tag it as it is.
+          # Anything else is a disagreement this run cannot settle.
+          declared=$(sed -n 's|.*<Version>\(.*\)</Version>.*|\1|p' Directory.Build.props | head -1)
+          if [ "$declared" = "$next" ]; then
+            bump=false
+          elif [ "$declared" = "$newest" ]; then
+            bump=true
+          else
+            refuse "Directory.Build.props on main says $declared, which is neither the newest release ($newest) nor $next. Choose exact with $declared, or correct main first."
+          fi
+
+          {
+            echo "newest=$newest"
+            echo "next=$next"
+            echo "bump=$bump"
+          } >> "$GITHUB_OUTPUT"
+          echo "Releasing $next after $newest. Release commit needed: $bump."
+
+      - name: Make the release commit
+        if: steps.version.outputs.bump == 'true'
+        env:
+          NEWEST: ${{ steps.version.outputs.newest }}
+          NEXT: ${{ steps.version.outputs.next }}
+        run: |
+          set -euo pipefail
+          bash build/bump-version.sh "$NEWEST" "$NEXT"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -qam "Release $NEXT"
+
+      # The release page shows the tag's body: Release reads it with
+      # %(contents:body), which leaves out the subject line. verbatim keeps a
+      # line starting with '#', which the default cleanup takes for a comment.
+      - name: Write the release notes
+        env:
+          NEWEST: ${{ steps.version.outputs.newest }}
+          NEXT: ${{ steps.version.outputs.next }}
+          SUMMARY: ${{ inputs.summary }}
+        run: |
+          set -euo pipefail
+          prs=$(git log --format=%s "v$NEWEST..HEAD" |
+            sed -nE 's/^Merge pull request #([0-9]+).*/#\1/p; s/.*\(#([0-9]+)\)$/#\1/p' |
+            sort -t'#' -k2 -n -u | paste -sd' ' - | sed 's/ /, /g')
+
+          {
+            echo "Release $NEXT"
+            echo
+            echo "$SUMMARY"
+            if [ -n "$prs" ]; then
+              echo
+              echo "Pull requests in this release: $prs"
+            fi
+          } > "$RUNNER_TEMP/notes.md"
+
+          {
+            echo "## Release $NEXT"
+            echo
+            if [ "${{ steps.version.outputs.bump }}" = true ]; then
+              echo "A release commit moves main from $NEWEST to $NEXT:"
+              echo
+              echo '```'
+              git show --stat --format= HEAD
+              echo '```'
+            else
+              echo "Main already declares $NEXT, so it is tagged as it is."
+            fi
+            echo
+            echo "The release page will read:"
+            echo
+            tail -n +3 "$RUNNER_TEMP/notes.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Push and tag
+        if: ${{ !inputs.dry-run }}
+        env:
+          NEXT: ${{ steps.version.outputs.next }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -a "v$NEXT" --cleanup=verbatim -F "$RUNNER_TEMP/notes.md"
+
+          # Together or not at all: a moved main without its tag, or a tag on
+          # a commit main never got, is worse than neither. A push to main
+          # since this run checked it out refuses the whole push.
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/v$NEXT"
+
+      - name: Start CI and the release
+        if: ${{ !inputs.dry-run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXT: ${{ steps.version.outputs.next }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+
+          # A release commit pushed by this run started no CI, and Release
+          # promotes only what main's CI built for the tagged commit.
+          runs=$(gh run list --workflow ci.yml --commit "$sha" --branch main --json databaseId --jq length)
+          if [ "$runs" = 0 ]; then
+            gh workflow run ci.yml --ref main
+            echo "Started CI on main for $sha."
+          fi
+
+          gh workflow run release.yml --ref "v$NEXT"
+
+          {
+            echo
+            echo "Tagged v$NEXT on \`$sha\` and started Release, which waits for main's CI on that commit (about half an hour) and then publishes:"
+            echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/release.yml"
+          } >> "$GITHUB_STEP_SUMMARY"

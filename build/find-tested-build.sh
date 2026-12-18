@@ -15,8 +15,12 @@
 #   CI built and checked the binary against), a run that did not succeed, and
 #   a run whose builds are missing or have expired.
 #
-#   By hand: the run named, or else the newest successful push run on main
-#   that left all six builds. A change to documentation alone builds no
+#   A run on main means a push run or one started by hand there. Cut a
+#   release (cut-release.yml) pushes its release commit with the workflow's
+#   own token, which starts no workflows, so it starts CI by hand instead.
+#
+#   By hand: the run named, or else the newest successful run on main that
+#   left all six builds. A change to documentation alone builds no
 #   binaries, so its run is green and has nothing to promote; that is why
 #   "newest green" alone is not enough.
 #
@@ -57,6 +61,10 @@ describe() {
         --jq '"\(.conclusion) \(.headBranch) \(.event) \(.headSha)"'
 }
 
+# CI's runs that count as main's: pushed, or started by hand on main. A pull
+# request's run is never promoted, whatever branch it names.
+on_main='[.[] | select(.event == "push" or .event == "workflow_dispatch")]'
+
 git fetch --quiet origin main
 
 if [ "${GITHUB_REF_TYPE:-}" = tag ]; then
@@ -74,7 +82,7 @@ if [ "${GITHUB_REF_TYPE:-}" = tag ]; then
     run=""
     for _ in $(seq 1 40); do
         run=$(gh run list --repo "$repository" --workflow ci.yml --commit "$sha" \
-            --event push --branch main --json databaseId --jq '.[0].databaseId // empty')
+            --branch main --json databaseId,event --jq "$on_main | .[0].databaseId // empty")
         [ -n "$run" ] && break
         sleep 15
     done
@@ -90,12 +98,14 @@ else
     if [ -n "${REQUESTED:-}" ]; then
         run=$REQUESTED
         read -r conclusion branch event _ < <(describe "$run")
-        [ "$conclusion $branch $event" = "success main push" ] ||
-            refuse "CI run $run is '$conclusion' on $branch from a $event. Only a successful push run on main can be promoted."
+        case "$conclusion $branch $event" in
+            "success main push" | "success main workflow_dispatch") ;;
+            *) refuse "CI run $run is '$conclusion' on $branch from a $event. Only a successful run on main can be promoted." ;;
+        esac
     else
         run=""
         for candidate in $(gh run list --repo "$repository" --workflow ci.yml --branch main \
-                --event push --status success --limit 50 --json databaseId --jq '.[].databaseId'); do
+                --status success --limit 50 --json databaseId,event --jq "$on_main | .[].databaseId"); do
             if has_builds "$candidate"; then run=$candidate; break; fi
         done
         [ -n "$run" ] || refuse "None of the last 50 successful CI runs on main still holds all six builds."
