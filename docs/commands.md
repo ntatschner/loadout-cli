@@ -147,6 +147,7 @@
 | `loadout team run <team> "<goal>" --usd` | What this run may spend in all, over the team's own budget: a figure, or `none` for no cap |
 | `loadout team capabilities` | The machinery a team's declarations can ask for, and what each one needs |
 | `loadout team runs\|status\|log` | What the runs did: where each node got to, and everything one wrote down |
+| `loadout team status [<run>] [--since <time>]` | Without a run, one line for each live run: what it is doing, its round, how long it has gone and what it has cost. With a run, the full record; add `--since` with an ISO 8601 or local time, such as `14:30`, for its story from then on. `--json` adds `summary` and `story` to each run |
 | `loadout team runs remove\|prune` | Forget runs you are done with, one by one or by age, count or how they ended. They go to the bin, not away |
 | `loadout team runs restore <run>` | Put a run back from the bin. Refused while a run with that identifier exists |
 | `loadout team blocked list\|show <run>` | Runs that ended short of their done-when (blocked, failed, limited, unrecorded, whose process died, or that handed you criteria still to tick off), each with a suggested action and the reason for it |
