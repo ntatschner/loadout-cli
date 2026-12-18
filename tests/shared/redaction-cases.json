@@ -262,6 +262,17 @@
       "note": "A doubled quote is an escape only inside a value, so an empty pair closes at once.",
       "input": "tool --password \"\" --verbose",
       "expected": "tool --password [redacted] --verbose"
+    },
+    {
+      "name": "an unquoted value stops at the quote closing a json string",
+      "note": "Studio reads --json output through the redactor line by line. Running on into the closing quote left the string unterminated and the page unable to parse it.",
+      "input": "      \"the address bar no longer contains \\u0060token=\\u0060.\",",
+      "expected": "      \"the address bar no longer contains \\u0060token=[redacted]\","
+    },
+    {
+      "name": "a json-escaped quote is part of an unquoted value",
+      "input": "  \"env\": \"DB_PASSWORD=ab\\\"cd\",",
+      "expected": "  \"env\": \"DB_PASSWORD=[redacted]\","
     }
   ]
 }
