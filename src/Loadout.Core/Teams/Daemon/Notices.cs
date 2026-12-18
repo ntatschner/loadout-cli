@@ -81,7 +81,8 @@ public sealed class Notices
         Func<RunSummary, string> linkTo,
         DateTimeOffset now,
         CancellationToken ct = default,
-        Action<RunSummary, Attention, bool>? told = null)
+        Action<RunSummary, Attention, bool>? told = null,
+        Func<RunSummary, Liveness?>? livenessOf = null)
     {
         ArgumentNullException.ThrowIfNull(runs);
         ArgumentNullException.ThrowIfNull(linkTo);
@@ -90,7 +91,7 @@ public sealed class Notices
 
         foreach (var run in runs)
         {
-            foreach (var reason in RunAttention.For(run, now))
+            foreach (var reason in Pushed(run, now, livenessOf?.Invoke(run)))
             {
                 wanted.Add((run, reason, RunAttention.Key(run, reason)));
             }
@@ -142,6 +143,59 @@ public sealed class Notices
         _said = saying;
 
         return sent;
+    }
+
+    /// <summary>
+    /// How long after a run ended on its budget the ending is still worth
+    /// pushing.
+    /// </summary>
+    /// <remarks>
+    /// Without it, the first pass after the daemon starts would push every
+    /// budget ending among the last thirty runs, some of them days old.
+    /// </remarks>
+    public static readonly TimeSpan EndingFresh = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// The reasons worth pushing to somebody's phone: a question, a run
+    /// nothing drives, and a run that has spent its budget and stopped.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Narrower than the rail on purpose. The rail is read when somebody looks;
+    /// a push interrupts them. A projected overrun is a guess that may never
+    /// come true, a quiet node is usually thinking, and a run going nowhere
+    /// ends itself a round later, so none of those are pushed. Each of the
+    /// three here is a fact, and nothing moves until a person acts on it.
+    /// </para>
+    /// <para>
+    /// The ending is pushed once: it stays wanted while it is fresh, so it
+    /// stays said, and once it is older than <see cref="EndingFresh"/> it is
+    /// neither wanted nor news again.
+    /// </para>
+    /// </remarks>
+    internal static IEnumerable<Attention> Pushed(RunSummary run, DateTimeOffset now, Liveness? liveness)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+
+        foreach (var reason in RunAttention.For(run, now, liveness))
+        {
+            if (reason.Kind is AttentionKind.Asking or AttentionKind.NotResponding)
+            {
+                yield return reason;
+            }
+        }
+
+        if (!run.Running
+            && BlockedRuns.CapOf(run) == BlockedCap.Budget
+            && run.Finished is { } finished
+            && now - finished <= EndingFresh)
+        {
+            yield return new Attention(
+                AttentionKind.Spending,
+                BlockedRuns.RanOutOfMoney(run),
+                "you carry it on, raise its budget or set it aside",
+                RunAttention.Spent);
+        }
     }
 
     /// <summary>

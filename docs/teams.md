@@ -2122,6 +2122,24 @@ The address lives in your operating system's credential store, never in a file
 — a Slack or Discord webhook address *is* the credential: anyone holding it can
 post into that channel as you.
 
+**Only three things are sent.** A notice interrupts you, so it is kept for
+what nothing will move on without you:
+
+- **A run has stopped to ask.** One notice per question.
+- **A run is not responding.** The process that ran it has gone, so nothing
+  will ever end it. The notice is titled "not responding" and says which
+  process it was.
+- **A run spent its budget and stopped.** One notice, worded as the Blocked
+  section words its suggestion: what it spent, of what, over how many rounds.
+  It goes out within an hour of the run ending, so a daemon that starts later
+  does not tell you about last week.
+
+A run projected to overrun is never sent. A projection is a guess that may
+not come true, and being woken by one teaches you to ignore the channel. Nor
+is a quiet node, which is usually thinking, or a run going nowhere, which
+stops itself a round later. All of these stay on the rail and in the event
+history, where you see them when you look.
+
 **It only goes out while the daemon is running**, and it says each thing once.
 A reason that clears and comes back is news again. A daemon that restarts
 repeats whatever is still outstanding, once — what has been said is held in

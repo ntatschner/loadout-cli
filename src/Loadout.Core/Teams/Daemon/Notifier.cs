@@ -225,13 +225,21 @@ public static class Notifier
     /// else is a phone somebody stops looking at.
     /// </remarks>
     public static string Title(RunSummary run, Attention reason) =>
-        $"{run.Team} needs you — {Word(reason.Kind)}";
+        $"{run.Team} needs you — {Word(reason)}";
 
-    private static string Word(AttentionKind kind) => kind switch
+    /// <remarks>
+    /// Every kind named, and a spent budget apart from a projected one: this
+    /// used to end in a catch-all that called a run nothing drives "spending
+    /// too fast".
+    /// </remarks>
+    private static string Word(Attention reason) => reason.Kind switch
     {
         AttentionKind.Asking => "it has stopped to ask",
         AttentionKind.GoingNowhere => "it is going nowhere",
         AttentionKind.Quiet => "a node has gone quiet",
-        _ => "it is spending too fast",
+        AttentionKind.NotResponding => "it is not responding",
+        AttentionKind.Spending when reason.About == RunAttention.Spent => "it has spent its budget",
+        AttentionKind.Spending => "it is spending too fast",
+        _ => "it wants a look",
     };
 }

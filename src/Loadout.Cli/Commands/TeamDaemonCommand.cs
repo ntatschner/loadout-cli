@@ -2187,11 +2187,21 @@ public sealed class TeamDaemonCommand : AsyncCommand<TeamDaemonCommand.Settings>
         }
 
         var where = teams!.NotifyKind;
+        var now = _time.GetUtcNow();
+
+        // Without liveness a run whose process has gone reads as live, and
+        // the one notice it most needs - nothing will ever end it - is never
+        // sent.
+        Func<RunSummary, Liveness?>? livenessOf = _ownership is { } ownership
+            ? run => RunLiveness.Read(run, ownership, now)
+            : null;
+
         var sent = await _notices!
             .SayAsync(
                 runs, kind, teams.NotifyChat, address,
-                run => NoticeLink.For(teams.LinkAddress, _address, run.RunId), _time.GetUtcNow(), ct,
-                _watch is { } watch ? (run, reason, landed) => watch.Told(where, run, reason, landed) : null)
+                run => NoticeLink.For(teams.LinkAddress, _address, run.RunId), now, ct,
+                _watch is { } watch ? (run, reason, landed) => watch.Told(where, run, reason, landed) : null,
+                livenessOf)
             .ConfigureAwait(false);
 
         if (sent > 0)

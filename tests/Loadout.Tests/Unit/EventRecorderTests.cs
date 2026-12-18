@@ -114,6 +114,15 @@ public sealed class EventRecorderTests
     }
 
     [Fact]
+    public void A_spent_budget_is_written_as_spent_not_as_spending_too_fast()
+    {
+        var run = Run() with { BudgetUsd = 1m, CostUsd = 1.05m };
+
+        EventRecorder.Of(run, Noon).Should().ContainSingle()
+            .Which.Title.Should().Be("docs has spent its budget");
+    }
+
+    [Fact]
     public void Each_question_a_run_asks_is_its_own_event()
     {
         var run = Run(gates:
