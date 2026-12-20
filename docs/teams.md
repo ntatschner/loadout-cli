@@ -2629,6 +2629,19 @@ the old one was started, and writes to the same log, so a terminal showing the
 old one goes on to show the new one. **Restart has been tried by hand on Windows
 only**, not on macOS or Linux, and not on a daemon started at login.
 
+Because the old daemon starts the new one, the new one keeps the old one's
+environment variables, not those of the terminal you ran `restart` in. Every
+session it hosts for Studio gets the same ones. So a variable you have set since
+the daemon started, such as a token an MCP server's header names as `${NAME}`,
+does not reach them, and that server fails to sign in. Studio's own restart
+button and a restart for an update work the same way. To pick up a new
+variable, stop the daemon and start it again from a terminal that has it:
+
+```sh
+loadout daemon stop
+loadout daemon
+```
+
 **Finding the dashboard it serves.** The port and the token are both new at
 every start, and the daemon prints the address once — into its log, which at
 login is shown in a minimised window nobody is looking at. `loadout dashboard`

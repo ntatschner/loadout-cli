@@ -87,6 +87,39 @@ public sealed class DaemonStopHostedTests : IDisposable
         console.Output.Should().Contain("hosting 2 sessions for Studio").And.Contain("Would restart");
     }
 
+    /// <summary>
+    /// The successor is started by the old daemon, so it has the old one's
+    /// environment, not this terminal's. A token set since then never reached
+    /// Studio's sessions, and nothing said why.
+    /// </summary>
+    [Fact]
+    public async Task A_restart_described_says_it_keeps_the_old_environment()
+    {
+        Note(0);
+        var console = new TestConsole();
+
+        await new TeamDaemonRestartCommand(_paths, _processes, console, TimeProvider.System)
+            .ExecuteAsync(null!, new DaemonStopSettings { DryRun = true }, CancellationToken.None);
+
+        Said(console).Should().Contain("Would restart")
+            .And.Contain("keeps the old one's environment variables, not this terminal's")
+            .And.Contain("loadout daemon stop, then loadout daemon");
+    }
+
+    [Fact]
+    public async Task A_restart_asked_for_says_it_keeps_the_old_environment()
+    {
+        Note(0);
+        var console = new TestConsole();
+
+        // The daemon never goes, as one still finishing its runs does not.
+        await new TeamDaemonRestartCommand(_paths, _processes, console, new PastTheWatch())
+            .ExecuteAsync(null!, new DaemonStopSettings(), CancellationToken.None);
+
+        Said(console).Should().Contain("Asked the daemon")
+            .And.Contain("keeps the old one's environment variables, not this terminal's");
+    }
+
     [Fact]
     public async Task With_none_hosted_it_says_nothing_about_them()
     {
@@ -108,6 +141,23 @@ public sealed class DaemonStopHostedTests : IDisposable
             """{"Pid":7070,"StartedAt":"2026-10-16T09:00:00+00:00","Address":null,"Since":"2026-10-16T09:00:00+00:00"}""");
 
         DaemonNote.Read(_paths)!.Hosted.Should().Be(0);
+    }
+
+    /// <summary>What was written, with the 80-column wrapping taken out.</summary>
+    private static string Said(TestConsole console) =>
+        System.Text.RegularExpressions.Regex.Replace(console.Output, @"\s+", " ");
+
+    /// <summary>
+    /// A clock already past the command's watch on its second look, so a
+    /// daemon that never goes is reported as still finishing without the
+    /// test waiting ten seconds for it.
+    /// </summary>
+    private sealed class PastTheWatch : TimeProvider
+    {
+        private int _looks;
+
+        public override DateTimeOffset GetUtcNow() =>
+            Interlocked.Increment(ref _looks) == 1 ? Started : Started.AddHours(1);
     }
 
     private void Note(int hosted)
