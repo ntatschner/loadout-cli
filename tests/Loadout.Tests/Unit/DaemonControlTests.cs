@@ -311,6 +311,11 @@ public sealed class DaemonControlTests : IDisposable
         started.Should().NotBeNull("a restart has to start something, and in the background");
         launcher.Detached.Should().BeNull("a window of its own is one more window that ends it when closed");
 
+        // 'daemon restart' says the successor keeps the old daemon's
+        // environment. That is true only while nothing here sets or strips it.
+        started.Environment.Should().BeNull("the successor inherits this daemon's environment, as the restart says");
+        started.RemoveEnvironmentPrefixes.Should().BeNull();
+
         started!.Arguments.Should().Contain("daemon")
             .And.NotContain("team", "the daemon is started by its own name, not the old one under 'team'");
 
