@@ -165,6 +165,13 @@ public static class EventRecorder
                 AttentionKind.Asking => (EventKinds.Asking, EventLevels.Needs),
                 AttentionKind.GoingNowhere => (EventKinds.GoingNowhere, EventLevels.Problem),
                 AttentionKind.Quiet => (EventKinds.Quiet, EventLevels.Problem),
+
+                // Only reached once liveness is passed to RunAttention.For,
+                // which this call does not do yet, so today it never fires.
+                // Filed with the silences rather than as a kind of its own,
+                // which Studio's feed would not know is a reason that clears.
+                // Its key has no node in it, so it never merges with one.
+                AttentionKind.NotResponding => (EventKinds.Quiet, EventLevels.Problem),
                 _ => (EventKinds.Spending, EventLevels.Problem),
             };
 
@@ -173,6 +180,8 @@ public static class EventRecorder
                 AttentionKind.Asking => $"{run.Team} asks: {reason.Detail}",
                 AttentionKind.GoingNowhere => $"{run.Team} is going nowhere",
                 AttentionKind.Quiet => $"{run.Team}: {reason.About ?? "a node"} has gone quiet",
+                AttentionKind.NotResponding => $"{run.Team} is not responding",
+                AttentionKind.Spending when reason.About == RunAttention.Spent => $"{run.Team} has spent its budget",
                 _ => $"{run.Team} is spending too fast",
             };
 

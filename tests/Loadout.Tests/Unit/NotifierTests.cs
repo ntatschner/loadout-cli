@@ -124,6 +124,7 @@ public sealed class NotifierTests
     [InlineData(AttentionKind.GoingNowhere, "going nowhere")]
     [InlineData(AttentionKind.Quiet, "gone quiet")]
     [InlineData(AttentionKind.Spending, "spending too fast")]
+    [InlineData(AttentionKind.NotResponding, "not responding")]
     public void The_title_says_which_team_and_what_kind_of_trouble(AttentionKind kind, string expected)
     {
         // A phone showing "Loadout" and nothing else is a phone somebody stops
@@ -136,6 +137,17 @@ public sealed class NotifierTests
 
         title.Should().StartWith("docs-crew needs you");
         title.Should().Contain(expected);
+    }
+
+    [Fact]
+    public void A_spent_budget_is_titled_as_spent_not_as_spending_too_fast()
+    {
+        var run = new RunSummary(
+            "20260918-1000-aaaa", "d", "docs-crew", "goal", "supervised",
+            DateTimeOffset.UtcNow, null, null, 0m, 1, [], [], []);
+
+        Notifier.Title(run, new Attention(AttentionKind.Spending, "detail", "clears", RunAttention.Spent))
+            .Should().Contain("has spent its budget").And.NotContain("too fast");
     }
 
     [Theory]

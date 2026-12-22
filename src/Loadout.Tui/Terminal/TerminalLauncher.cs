@@ -67,6 +67,13 @@ public sealed class TerminalLauncher : ILauncherTui
     private readonly ISessionHistoryService _sessions;
     private readonly IManagerInventory _manager;
     private readonly IRunJournal _runs;
+
+    /// <summary>
+    /// Who holds each run, so the Teams window says a dead run is dead as the
+    /// dashboard does. Required: an optional one left the window calling every
+    /// unfinished run live wherever it was not registered, and nothing said so.
+    /// </summary>
+    private readonly Loadout.Core.Teams.IRunOwnership _ownership;
     private readonly ISpeech _speech;
     private readonly IInstructionService _instructions;
     private readonly IGitManager _git;
@@ -122,10 +129,14 @@ public sealed class TerminalLauncher : ILauncherTui
         Loadout.Core.Ideas.IIdeaService ideas,
         Loadout.Core.Tasks.ITaskActivityReader activity,
         Loadout.Core.About.IAboutService about,
+        Loadout.Core.Teams.IRunOwnership ownership,
         Loadout.Core.Capabilities.ICapabilityOffers? offers = null,
         ITeamNames? teamNames = null,
         Loadout.Core.Tasks.ITaskRunsNow? runsNow = null)
     {
+        ArgumentNullException.ThrowIfNull(ownership);
+
+        _ownership = ownership;
         _runsNow = runsNow;
         _teamNames = teamNames;
         _about = about;
@@ -1248,7 +1259,9 @@ public sealed class TerminalLauncher : ILauncherTui
                 await ReadRunsAsync(ct).ConfigureAwait(false),
                 ReadRunsAsync,
                 _reading.MayRefreshItself,
-                application);
+                application,
+                liveness: TeamsLiveness(_ownership),
+                events: id => _runs.Read(id) is { Succeeded: true } read ? read.Value : null);
 
             await application.RunAsync(window, ct).ConfigureAwait(false);
 
@@ -1264,6 +1277,19 @@ public sealed class TerminalLauncher : ILauncherTui
         await _catalogue.RunAsync(path, arguments, ct).ConfigureAwait(false);
 
         Pause();
+    }
+
+    /// <summary>
+    /// Whether anything still drives a run, the way the dashboard asks it:
+    /// finished once it has ended, and otherwise whatever the run's owner says,
+    /// so a run whose driver has gone reads as not responding here too.
+    /// </summary>
+    internal static Func<RunSummary, DateTimeOffset, Loadout.Core.Teams.Liveness?> TeamsLiveness(
+        Loadout.Core.Teams.IRunOwnership ownership)
+    {
+        ArgumentNullException.ThrowIfNull(ownership);
+
+        return (run, now) => Loadout.Core.Teams.RunLiveness.Read(run, ownership, now);
     }
 
     /// <summary>

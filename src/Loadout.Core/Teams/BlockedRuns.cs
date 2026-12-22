@@ -410,6 +410,23 @@ public static class BlockedRuns
                 + string.Join(", ", stuck.Select(one => $"'{one.Branch}'")) + " unfinished.";
     }
 
+    /// <summary>
+    /// What the Blocked section suggests for a run that spent its budget, as a
+    /// sentence.
+    /// </summary>
+    /// <remarks>
+    /// Public because a notice about the same ending says the same thing: two
+    /// wordings of one fact drift, and somebody reading both wonders which is
+    /// right.
+    /// </remarks>
+    public static string RanOutOfMoney(RunSummary run)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+
+        return $"It ran out of money: it spent {Money(run.CostUsd)} of {Money(run.BudgetUsd ?? 0m)} "
+            + $"over {run.Rounds} round(s). If that was going somewhere, the same again should finish it.";
+    }
+
     private static string Money(decimal usd) => "$" + usd.ToString("0.00", CultureInfo.InvariantCulture);
 
     /// <summary>
@@ -435,8 +452,7 @@ public static class BlockedRuns
 
         new("budget", BlockedAction.Raise,
             facts => facts.Cap == BlockedCap.Budget,
-            facts => $"It ran out of money: it spent {Money(facts.Run.CostUsd)} of {Money(facts.Run.BudgetUsd ?? 0m)} "
-                + $"over {facts.Run.Rounds} round(s). If that was going somewhere, the same again should finish it."),
+            facts => RanOutOfMoney(facts.Run)),
 
         new("rounds", BlockedAction.Raise,
             facts => facts.Cap == BlockedCap.Rounds,

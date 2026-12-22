@@ -120,10 +120,15 @@ team file, because the team file is shared and anybody can edit it.
 loadout team status
 ```
 
+On its own, that prints one line for each live run: what it is doing, which
+round, how long it has gone and what it has cost. Name the run for its current
+round's story, and add `--since 14:30` for its story from then on.
+Use `--verbose` for the detailed record below.
+
 A team run's progress, with two of three criteria met, written as words.
 
 ```text
-$ loadout team status
+$ loadout team status 20260923-0840-3f1a --verbose
 20260923-0840-3f1a  docs-crew  storefront  supervised  waiting for you  2 
 round(s), 50m so far, $2.45
 

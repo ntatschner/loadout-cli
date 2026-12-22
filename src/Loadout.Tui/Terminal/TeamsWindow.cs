@@ -50,6 +50,18 @@ internal sealed class TeamsWindow : Window
     private readonly Func<RunSummary, bool> _agreed;
     private readonly Func<PendingAsk, string?> _choose;
     private readonly TimeProvider _time;
+    private readonly Func<RunSummary, DateTimeOffset, Liveness?> _liveness;
+    private readonly Func<string, IReadOnlyList<RunEvent>?>? _events;
+
+    /// <summary>
+    /// The selected run's journal as last read, and whether it wants reading
+    /// again. Kept while a fresh read is under way, so the story does not
+    /// blank out on every refresh.
+    /// </summary>
+    private (string RunId, IReadOnlyList<RunEvent> Events, bool Stale)? _story;
+
+    /// <summary>The run whose journal is being read now, so a read cannot stack up.</summary>
+    private string? _storyReading;
 
     private IReadOnlyList<RunSummary> _runs;
     private object? _timer;
@@ -88,7 +100,16 @@ internal sealed class TeamsWindow : Window
     /// How somebody picks an answer to a run's question, or null for none.
     /// The dialog by default; a test passes its own, for the reason above.
     /// </param>
-    /// <param name="time">The clock the countdowns are read against.</param>
+    /// <param name="time">The clock the countdowns and summary lines are read against.</param>
+    /// <param name="liveness">
+    /// Whether anything still drives a run, as the dashboard asks it. Without
+    /// one, a run still going reads as live and a finished one as finished,
+    /// which is what the dashboard says where it has no way to ask either.
+    /// </param>
+    /// <param name="events">
+    /// How to read a run's journal for its story, or null to tell none. Called
+    /// off the drawing thread.
+    /// </param>
     internal TeamsWindow(
         IReadOnlyList<RunSummary> runs,
         Func<CancellationToken, Task<IReadOnlyList<RunSummary>>> read,
@@ -96,7 +117,9 @@ internal sealed class TeamsWindow : Window
         IApplication application,
         Func<RunSummary, bool>? agreed = null,
         Func<PendingAsk, string?>? choose = null,
-        TimeProvider? time = null)
+        TimeProvider? time = null,
+        Func<RunSummary, DateTimeOffset, Liveness?>? liveness = null,
+        Func<string, IReadOnlyList<RunEvent>?>? events = null)
     {
         ArgumentNullException.ThrowIfNull(runs);
         ArgumentNullException.ThrowIfNull(read);
@@ -109,6 +132,8 @@ internal sealed class TeamsWindow : Window
         _agreed = agreed ?? Asks;
         _choose = choose ?? Chooses;
         _time = time ?? TimeProvider.System;
+        _liveness = liveness ?? ((run, _) => run.Running ? null : new Liveness.Finished());
+        _events = events;
 
         Title = "Team runs";
         BorderStyle = LauncherTheme.Lines;
@@ -146,7 +171,7 @@ internal sealed class TeamsWindow : Window
             Y = Pos.Bottom(listFrame),
             Width = Dim.Fill(),
             Height = Dim.Fill(1),
-            Title = "Nodes",
+            Title = "Run",
             BorderStyle = LauncherTheme.Inner,
         };
 
@@ -451,6 +476,13 @@ internal sealed class TeamsWindow : Window
         _runs = runs;
         _rows.SetSource(new ObservableCollection<string>(Rows(runs)));
 
+        // The journal may have grown too. What was read stays on screen until
+        // the fresh read arrives.
+        if (_story is { } story)
+        {
+            _story = story with { Stale = true };
+        }
+
         if (was is { Length: > 0 })
         {
             var now = runs.ToList().FindIndex(run => string.Equals(run.RunId, was, StringComparison.Ordinal));
@@ -481,29 +513,88 @@ internal sealed class TeamsWindow : Window
         }
     }
 
-    /// <summary>One line per run: what it is, where it got to, how long.</summary>
-    private static IEnumerable<string> Rows(IReadOnlyList<RunSummary> runs) =>
-        runs.Count == 0
-            ? ["Nothing has been run yet. Start one with: loadout team run <team> \"<goal>\""]
-            : runs.Select(run =>
-                $"{run.RunId,-22} {Shorten(run.Team, 16),-16} "
-                + $"{Shorten(run.Project ?? string.Empty, 14),-14} "
-                + $"{State(run),-12} {Length(run.Elapsed)}");
-
     /// <summary>
-    /// Where a run got to, as a word.
+    /// One line per run: the sentence the dashboard and <c>team status</c>
+    /// give for it.
     /// </summary>
     /// <remarks>
-    /// A word and not only a colour, for the reason the dashboard has it: a
-    /// state somebody has to see the colour of is a state some people cannot
-    /// read at all.
+    /// <para>
+    /// Made by the same call the dashboard makes, so the two cannot disagree
+    /// about a run. Words rather than only a colour, for the reason the
+    /// dashboard has them: a state somebody has to see the colour of is a
+    /// state some people cannot read at all.
+    /// </para>
+    /// <para>
+    /// No per-node exchange counts or paths: they answer somebody debugging a
+    /// run, and this line answers whether it needs anybody.
+    /// </para>
     /// </remarks>
-    private static string State(RunSummary run) =>
-        run.WaitingForYou ? "waiting for you"
-            : run.Running ? "running"
-            : run.Ended is { Length: > 0 } ended ? ended : "ended";
+    private IEnumerable<string> Rows(IReadOnlyList<RunSummary> runs)
+    {
+        if (runs.Count == 0)
+        {
+            return ["Nothing has been run yet. Start one with: loadout team run <team> \"<goal>\""];
+        }
 
-    /// <summary>The nodes of the selected run, and what each is doing.</summary>
+        var now = _time.GetUtcNow();
+
+        return [.. runs.Select(run => Summary(run, now))];
+    }
+
+    /// <summary>The run's now line, exactly as the dashboard makes it.</summary>
+    private string Summary(RunSummary run, DateTimeOffset now)
+    {
+        var liveness = _liveness(run, now);
+
+        return RunNarrative.Now(run, now, liveness, RunAttention.For(run, now, liveness));
+    }
+
+    /// <summary>
+    /// Reads a run's journal off the drawing thread, and draws its story once
+    /// it is back.
+    /// </summary>
+    private void ReadStory(string runId)
+    {
+        if (_events is null || _storyReading is not null)
+        {
+            return;
+        }
+
+        _storyReading = runId;
+
+        _ = Task.Run(() =>
+        {
+            IReadOnlyList<RunEvent>? read = null;
+
+            try
+            {
+                read = _events(runId);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A journal being written while it is read is the ordinary
+                // case. The next refresh gets it.
+            }
+            finally
+            {
+                _application.Invoke(() =>
+                {
+                    _storyReading = null;
+
+                    // A journal that could not be read tells no story until
+                    // the next refresh, rather than being read again at once
+                    // and for ever.
+                    _story = (runId, read ?? [], false);
+
+                    // Whatever is selected now, which may be another run by
+                    // the time this read is back.
+                    ShowDetail();
+                });
+            }
+        });
+    }
+
+    /// <summary>The selected run: what it is, what happened, and its nodes.</summary>
     private void ShowDetail()
     {
         if (Selected() is not { } run)
@@ -514,9 +605,36 @@ internal sealed class TeamsWindow : Window
 
         var lines = new List<string>
         {
-            run.Goal,
+            RunNarrative.Headline(run),
             string.Empty,
         };
+
+        // The story from the same call the dashboard's story makes, once the
+        // journal has been read. A run whose journal is not read yet shows
+        // what else there is rather than waiting.
+        if (_story is { } story && string.Equals(story.RunId, run.RunId, StringComparison.Ordinal))
+        {
+            var now = _time.GetUtcNow();
+            var liveness = _liveness(run, now);
+            var told = RunNarrative.For(run, story.Events, now, liveness, RunAttention.For(run, now, liveness));
+
+            foreach (var sentence in told.Story)
+            {
+                lines.Add(sentence);
+            }
+
+            lines.Add(told.Totals);
+            lines.Add(string.Empty);
+
+            if (story.Stale)
+            {
+                ReadStory(run.RunId);
+            }
+        }
+        else
+        {
+            ReadStory(run.RunId);
+        }
 
         foreach (var node in run.Nodes)
         {
@@ -524,7 +642,7 @@ internal sealed class TeamsWindow : Window
 
             lines.Add(
                 $"{Shorten(node.Node, 16),-16} {Shorten(node.Role, 20),-20} {Shorten(run.Activity(node), 24),-15}"
-                + $" {node.Turns} turn(s){doing}");
+                + doing);
 
             // The node's own words on their own line, marked as such. Two
             // accounts, and the useful part is where they differ.

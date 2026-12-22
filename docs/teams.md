@@ -1241,14 +1241,27 @@ Only one row runs anything on its own.
 Three views of one thing. Each run writes one journal, and all three read it, so
 there is one account of what happened rather than three that can disagree.
 
-- `loadout team status` — where each node got to, what it is doing now, what it
-  cost. Once a run has merged, it also says which branch the work went into
-  and whether that has been pushed. A run never pushes, so straight after one
-  the answer is no, and the next step is yours: push the branch, or move the
-  work onto a branch of its own and open a pull request. It checks against
-  what git last fetched and never touches the network, so a change that
-  reached the remote by a squash-merged pull request still reads as not
-  pushed.
+- `loadout team status` — one line for each live run, in the same words its
+  Studio page uses: what it is doing, which round, how long it has gone and
+  what it has cost. A run whose process has gone still gets its line, saying it
+  is not responding, because that is the one you need to see.
+  `loadout team status <run>` gives its summary and the story of its current
+  round. Add `--verbose` for the whole record: where each node got to,
+  what it is doing now, what it cost. Once a run has merged, it also says which
+  branch the work went into and whether that has been pushed. A run never
+  pushes, so straight after one the answer is no, and the next step is yours:
+  push the branch, or move the work onto a branch of its own and open a pull
+  request. It checks against what git last fetched and never touches the
+  network, so a change that reached the remote by a squash-merged pull request
+  still reads as not pushed.
+  Add `--since 14:30`, or an ISO 8601 time such as `2026-12-18T14:30:00Z`, for
+  the run's story from then on, a sentence for each thing that happened, and
+  its totals. `--since` needs a run, and anything that is not a time is
+  refused.
+  `loadout team status --json` without a run does not list the live runs: it
+  gives the most recent run, finished or not, as `team status <run> --json`
+  would. Either way the run carries its line as `summary` and its story, from
+  the current round unless `--since` says otherwise, as `story`.
 - `loadout dashboard` — a page on this machine, live, at a loopback address
   you sign in to (see below). It watches and it acts: starting a
   team, answering a gate, holding a run, stopping one, renaming its room,
@@ -2158,6 +2171,26 @@ against the real listener.
 The address lives in your operating system's credential store, never in a file
 — a Slack or Discord webhook address *is* the credential: anyone holding it can
 post into that channel as you.
+
+**Only three things are sent.** A notice interrupts you, so it is kept for
+what nothing will move on without you:
+
+- **A run has stopped to ask.** One notice per question.
+- **A run is not responding.** Either the process that ran it has gone, so
+  nothing will ever end it, or it has written nothing for a long time and is
+  from a build that kept no owner, so it may have stopped. The notice is
+  titled "not responding". Where the process is known, it says which one it
+  was; where it is not, it says how long the run has been silent.
+- **A run spent its budget and stopped.** One notice, worded as the Blocked
+  section words its suggestion: what it spent, of what, over how many rounds.
+  It goes out within an hour of the run ending, so a daemon that starts later
+  does not tell you about last week.
+
+A run projected to overrun is never sent. A projection is a guess that may
+not come true, and being woken by one teaches you to ignore the channel. Nor
+is a quiet node, which is usually thinking, or a run going nowhere, which
+stops itself a round later. All of these stay on the rail and in the event
+history, where you see them when you look.
 
 **It only goes out while the daemon is running**, and it says each thing once.
 A reason that clears and comes back is news again. A daemon that restarts

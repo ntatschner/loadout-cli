@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using Loadout.Agents.Teams;
 using Loadout.Cli.Infrastructure;
 using Loadout.Core.Git;
@@ -569,8 +570,12 @@ public sealed class TeamStatusCommand : AsyncCommand<TeamStatusCommand.Settings>
     public sealed class Settings : GlobalSettings
     {
         [CommandArgument(0, "[RUN]")]
-        [Description("The run, as 'team runs' shows it. The most recent one when omitted.")]
+        [Description("The run, as 'team runs' shows it. Left out, one line for each live run; with --json, the most recent run.")]
         public string? Run { get; init; }
+
+        [CommandOption("--since <TIME>")]
+        [Description("Tell the run's story from this time on: ISO 8601, or a local time such as 14:30. Needs a run.")]
+        public string? Since { get; init; }
     }
 
     /// <inheritdoc />
@@ -582,6 +587,37 @@ public sealed class TeamStatusCommand : AsyncCommand<TeamStatusCommand.Settings>
         ArgumentNullException.ThrowIfNull(settings);
 
         var output = new CommandOutput(_console, settings);
+
+        DateTimeOffset? since = null;
+
+        if (settings.Since is { } written)
+        {
+            if (settings.Run is null)
+            {
+                return output.Fail(
+                    "--since tells one run's story, so it needs a run: loadout team status <run> --since <time>",
+                    ExitCode.InvalidArguments);
+            }
+
+            // ISO 8601 keeps its own offset; a time without one, such as
+            // 14:30 or 2026-12-18T14:30, is the reader's own clock.
+            if (!DateTimeOffset.TryParse(written, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var parsed))
+            {
+                return output.Fail(
+                    $"'{written}' is not a time. Give --since as ISO 8601, such as 2026-12-18T14:30:00Z, or a local time, such as 14:30.",
+                    ExitCode.InvalidArguments);
+            }
+
+            since = parsed;
+        }
+
+        // Left out, the plain text is one line for each live run, so a glance
+        // answers whether any of them needs you. --json keeps the most recent
+        // run's full record, which callers already read.
+        if (settings.Run is null && !output.IsJson)
+        {
+            return Live(output);
+        }
 
         var runId = settings.Run ?? _journal.List(1).FirstOrDefault();
 
@@ -612,11 +648,22 @@ public sealed class TeamStatusCommand : AsyncCommand<TeamStatusCommand.Settings>
         var landing = await RunLanding.OfAsync(run, events.Failed ? [] : events.Value!, _git, cancellationToken)
             .ConfigureAwait(false);
 
+        // The same words the dashboard and the live list use, worked out once.
+        var told = RunNarrative.For(
+            run,
+            events.Failed ? [] : events.Value!,
+            now,
+            liveness,
+            RunAttention.For(run, now, liveness),
+            since);
+
         if (output.IsJson)
         {
             output.WriteJson(new
             {
                 run = run.RunId,
+                summary = told.Now,
+                story = told.Story,
                 run.Team,
                 run.Goal,
                 run.Project,
@@ -712,6 +759,50 @@ public sealed class TeamStatusCommand : AsyncCommand<TeamStatusCommand.Settings>
                 }),
                 unreadableReports = behind.Unreadable,
             });
+
+            return CommandOutput.Success();
+        }
+
+        // The narrative is the default drill-down. Diagnostic details remain
+        // available with --verbose and in the unchanged JSON fields.
+        if (since is not null || !output.IsVerbose)
+        {
+            output.WriteLine($"[bold]{Markup.Escape(told.Headline)}[/]");
+            output.WriteLine(Markup.Escape(told.Now));
+            output.WriteBlankLine();
+
+            if (told.Story.Count == 0 && since is not null)
+            {
+                output.WriteLine($"  [dim]Nothing has happened since {since.Value.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture)}.[/]");
+            }
+
+            foreach (var line in told.Story)
+            {
+                output.WriteLine($"  {Markup.Escape(line)}");
+            }
+
+            output.WriteBlankLine();
+            output.WriteLine($"  [dim]{Markup.Escape(told.Totals)}[/]");
+
+            if (TeamStyle.Unresponsive(liveness, run, now) is { } stopped)
+            {
+                output.WriteLine(stopped);
+                output.WriteLine(TeamStyle.CloseHint(run.RunId, liveness));
+            }
+
+            foreach (var gate in run.Waiting)
+            {
+                output.WriteLine($"  {Markup.Escape(gate.Brief)}");
+                output.WriteLine($"  loadout team gate {Markup.Escape(run.RunId)} --gate {Markup.Escape(gate.Id)} --answer {Markup.Escape(gate.Choices[0])}");
+            }
+
+            foreach (var node in run.Nodes)
+            {
+                if (TakeOver(run, node) is { } command)
+                {
+                    output.WriteLine($"  [dim]take over: {Markup.Escape(command)}[/]");
+                }
+            }
 
             return CommandOutput.Success();
         }
@@ -1010,6 +1101,43 @@ public sealed class TeamStatusCommand : AsyncCommand<TeamStatusCommand.Settings>
     /// </remarks>
     private static string Short(string text) =>
         text.Length <= 72 ? text : text[..69] + "...";
+
+    /// <summary>
+    /// One line for each live run, in the dashboard's words: who, doing what,
+    /// round, time, cost and when it was last heard from.
+    /// </summary>
+    /// <remarks>
+    /// Live means the journal says it is still going, which includes a run
+    /// whose process has gone: its line says it is not responding, and that is
+    /// exactly what somebody glancing at the list needs to see.
+    /// </remarks>
+    private int Live(CommandOutput output)
+    {
+        var now = _time.GetUtcNow();
+        var shown = 0;
+
+        foreach (var id in _journal.List(int.MaxValue))
+        {
+            if (_journal.Summarise(id) is not { Succeeded: true, Value: { Running: true } run })
+            {
+                continue;
+            }
+
+            var liveness = TeamStyle.LivenessOf(run, _ownership, now);
+            var line = RunNarrative.Now(run, now, liveness, RunAttention.For(run, now, liveness));
+
+            output.WriteLine($"[bold]{Markup.Escape(run.RunId)}[/]  {Markup.Escape(line)}");
+            shown++;
+        }
+
+        if (shown == 0)
+        {
+            output.WriteLine("No team run is live.");
+            output.WriteLine("[dim]Runs that have ended:[/] loadout team runs");
+        }
+
+        return CommandOutput.Success();
+    }
 
     /// <summary>
     /// A node's state, coloured, and padded to a column.

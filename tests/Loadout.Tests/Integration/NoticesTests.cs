@@ -290,31 +290,116 @@ public sealed class NoticesTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_node_that_stays_quiet_is_said_once_however_long_it_stays_so()
+    public async Task A_quiet_node_is_left_to_the_rail()
     {
-        // The reason's words say how long the node has been quiet, so they
-        // change every minute. Said by its words, one silence went out again
-        // every minute the daemon looked.
+        // Usually thinking, and the rail says so when somebody looks. Pushed,
+        // it interrupted somebody about a node that was working.
         var notices = Made();
         var node = new RunNode("implementer/1", "role.implementer", RunAttention.Working, 2, 0.1m, Noon.AddMinutes(-20), Started: Noon.AddMinutes(-30));
         var run = Waiting() with { Nodes = [node] };
 
-        (await notices.SayAsync([run], NoticeKind.Slack, null, _address, _ => "link", Noon)).Should().Be(1);
-        (await notices.SayAsync([run], NoticeKind.Slack, null, _address, _ => "link", Noon.AddMinutes(1))).Should().Be(0);
-        (await notices.SayAsync([run], NoticeKind.Slack, null, _address, _ => "link", Noon.AddMinutes(7))).Should().Be(0);
+        RunAttention.For(run, Noon).Should().Contain(reason => reason.Kind == AttentionKind.Quiet, "the rail still shows it");
 
-        Received().Should().ContainSingle();
+        (await notices.SayAsync([run], NoticeKind.Slack, null, _address, _ => "link", Noon)).Should().Be(0);
+        Received().Should().BeEmpty();
     }
 
     [Fact]
-    public async Task A_run_overspending_is_said_once_as_its_spending_moves()
+    public async Task A_projected_overrun_is_never_pushed()
+    {
+        // A guess that may never come true. One round of four in an hour, at
+        // 0.60 so far, projects 2.40 against a budget of 1.00.
+        var notices = Made();
+        var lead = new RunNode("lead", "role.lead", "done", 1, 0.6m, Noon, Started: Noon.AddHours(-1));
+        var run = Waiting() with
+        {
+            BudgetUsd = 1m,
+            CostUsd = 0.60m,
+            Started = Noon.AddHours(-1),
+            Rounds = 1,
+            RoundLimit = 4,
+            Nodes = [lead],
+        };
+
+        var reasons = RunAttention.For(run, Noon);
+        reasons.Should().Contain(
+            reason => reason.About == RunAttention.Projected,
+            "the run has to be one the rail calls projected to overrun, or this proves nothing");
+
+        for (var look = 0; look < 3; look++)
+        {
+            (await notices.SayAsync([run], NoticeKind.Slack, null, _address, _ => "link", Noon.AddMinutes(look))).Should().Be(0);
+        }
+
+        Received().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_run_that_spent_its_budget_and_stopped_is_said_exactly_once()
     {
         var notices = Made();
-        var run = Waiting() with { BudgetUsd = 1m, CostUsd = 1.20m };
+        var run = Waiting() with
+        {
+            BudgetUsd = 1m,
+            CostUsd = 1.02m,
+            Rounds = 3,
+            Finished = Noon.AddMinutes(-1),
+            Ended = "budget spent: 1.02 of 1.00 USD",
+        };
 
-        (await notices.SayAsync([run], NoticeKind.Slack, null, _address, _ => "link", Noon)).Should().Be(1);
-        (await notices.SayAsync([run with { CostUsd = 1.35m }], NoticeKind.Slack, null, _address, _ => "link", Noon.AddMinutes(1)))
-            .Should().Be(0, "it is the same run overspending, with a bigger number");
+        var sent = 0;
+
+        for (var look = 0; look < 5; look++)
+        {
+            sent += await notices.SayAsync([run], NoticeKind.Slack, null, _address, _ => "link", Noon.AddMinutes(look * 20));
+        }
+
+        sent.Should().Be(1);
+        Received().Should().ContainSingle()
+            .Which.Should().Contain("has spent its budget")
+            .And.Contain("It ran out of money")
+            .And.NotContain("spending too fast");
+    }
+
+    [Fact]
+    public async Task A_run_that_spent_its_budget_long_ago_is_not_said_by_a_daemon_that_starts_later()
+    {
+        // A daemon started today, meeting a run that ran out of money two
+        // hours ago, has nobody to tell anything new.
+        var notices = Made();
+        var run = Waiting() with
+        {
+            BudgetUsd = 1m,
+            CostUsd = 1.02m,
+            Rounds = 3,
+            Finished = Noon.AddHours(-2),
+            Ended = "budget spent: 1.02 of 1.00 USD",
+        };
+
+        (await notices.SayAsync([run], NoticeKind.Slack, null, _address, _ => "link", Noon)).Should().Be(0);
+        Received().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_run_whose_process_has_gone_is_said_once_as_not_responding()
+    {
+        var notices = Made();
+        var run = Waiting();
+        var gone = new Liveness.NotResponding(new RunOwner(4242, Noon.AddHours(-1), "box", Noon.AddHours(-1)));
+
+        for (var look = 0; look < 3; look++)
+        {
+            // Loadout's own shape, so the title can be read on its own.
+            await notices.SayAsync(
+                [run], NoticeKind.Generic, null, _address, _ => "link", Noon.AddMinutes(look), default, null, _ => gone);
+        }
+
+        var body = Received().Should().ContainSingle().Subject;
+        using var json = System.Text.Json.JsonDocument.Parse(body);
+        var title = json.RootElement.GetProperty("title").GetString();
+
+        title.Should().Contain("not responding").And.NotContain("spending");
+        body.Should().Contain("4242", "it says which process it was");
     }
 
     [Fact]
