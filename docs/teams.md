@@ -1196,7 +1196,8 @@ there is one account of what happened rather than three that can disagree.
   Studio page uses: what it is doing, which round, how long it has gone and
   what it has cost. A run whose process has gone still gets its line, saying it
   is not responding, because that is the one you need to see.
-  `loadout team status <run>` gives the whole record: where each node got to,
+  `loadout team status <run>` gives its summary and the story of its current
+  round. Add `--verbose` for the whole record: where each node got to,
   what it is doing now, what it cost. Once a run has merged, it also says which
   branch the work went into and whether that has been pushed. A run never
   pushes, so straight after one the answer is no, and the next step is yours:

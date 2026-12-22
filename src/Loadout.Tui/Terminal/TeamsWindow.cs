@@ -642,7 +642,7 @@ internal sealed class TeamsWindow : Window
 
             lines.Add(
                 $"{Shorten(node.Node, 16),-16} {Shorten(node.Role, 20),-20} {Shorten(run.Activity(node), 24),-15}"
-                + $" {node.Turns} turn(s){doing}");
+                + doing);
 
             // The node's own words on their own line, marked as such. Two
             // accounts, and the useful part is where they differ.

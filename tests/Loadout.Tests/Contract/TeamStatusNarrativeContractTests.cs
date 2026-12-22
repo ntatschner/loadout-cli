@@ -24,6 +24,46 @@ public sealed class TeamStatusNarrativeContractTests
     private const string Ended = "20261006-0900-cd34";
 
     [BuiltCliFact]
+    public async Task A_named_run_tells_its_current_round_without_debugging_details()
+    {
+        using var loadout = await PlantAsync();
+
+        var shown = await loadout.RunAsync("team", "status", Live);
+
+        shown.ExitCode.Should().Be(0, shown.StandardError);
+        Words(shown.StandardOutput).Should()
+            .Contain("iterating-project on storefront")
+            .And.Contain("lead was working: writing the contract test")
+            .And.Contain("$0.42")
+            .And.NotContain("exchange(s)")
+            .And.NotContain(loadout.Home);
+
+        var detailed = await loadout.RunAsync("team", "status", Live, "--verbose");
+        detailed.ExitCode.Should().Be(0, detailed.StandardError);
+        Words(detailed.StandardOutput).Should().Contain("exchange(s)").And.Contain("journal:");
+    }
+
+    [BuiltCliFact]
+    public async Task A_live_run_is_not_hidden_by_two_hundred_newer_finished_runs()
+    {
+        using var loadout = await PlantAsync();
+        var runs = Path.Combine(State(loadout.Home), "teams", "runs");
+        var finished = await File.ReadAllTextAsync(Path.Combine(runs, Ended, "journal.jsonl"));
+
+        for (var index = 0; index < 200; index++)
+        {
+            var directory = Path.Combine(runs, $"20261008-0900-{index:x4}");
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(Path.Combine(directory, "journal.jsonl"), finished);
+        }
+
+        var shown = await loadout.RunAsync("team", "status");
+
+        shown.ExitCode.Should().Be(0, shown.StandardError);
+        Words(shown.StandardOutput).Should().Contain(Live);
+    }
+
+    [BuiltCliFact]
     public async Task Without_a_run_it_prints_one_line_for_each_live_run_and_nothing_else()
     {
         using var loadout = await PlantAsync();

@@ -39,6 +39,14 @@ public sealed class TeamsScreenTests
     private static readonly DateTimeOffset Noon = new(2026, 9, 16, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public void The_detail_leaves_out_per_node_exchange_counts()
+    {
+        using var window = Built(Runs());
+
+        Detail(window).Should().Contain("implementer-1").And.NotContain("turn(s)");
+    }
+
+    [Fact]
     public void The_team_runs_screen_can_be_built_and_drawn()
     {
         using IApplication app = Application.Create();

@@ -578,9 +578,6 @@ public sealed class TeamStatusCommand : AsyncCommand<TeamStatusCommand.Settings>
         public string? Since { get; init; }
     }
 
-    /// <summary>How many runs back the live list looks; a run older than this is not live in any useful sense.</summary>
-    private const int LiveLooked = 200;
-
     /// <inheritdoc />
     public override async Task<int> ExecuteAsync(
         CommandContext context,
@@ -766,15 +763,15 @@ public sealed class TeamStatusCommand : AsyncCommand<TeamStatusCommand.Settings>
             return CommandOutput.Success();
         }
 
-        // Asked for a story rather than the full record: which run, what
-        // happened from then on, and what it has taken, in the dashboard's
-        // own sentences.
-        if (since is not null)
+        // The narrative is the default drill-down. Diagnostic details remain
+        // available with --verbose and in the unchanged JSON fields.
+        if (since is not null || !output.IsVerbose)
         {
             output.WriteLine($"[bold]{Markup.Escape(told.Headline)}[/]");
+            output.WriteLine(Markup.Escape(told.Now));
             output.WriteBlankLine();
 
-            if (told.Story.Count == 0)
+            if (told.Story.Count == 0 && since is not null)
             {
                 output.WriteLine($"  [dim]Nothing has happened since {since.Value.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture)}.[/]");
             }
@@ -786,6 +783,26 @@ public sealed class TeamStatusCommand : AsyncCommand<TeamStatusCommand.Settings>
 
             output.WriteBlankLine();
             output.WriteLine($"  [dim]{Markup.Escape(told.Totals)}[/]");
+
+            if (TeamStyle.Unresponsive(liveness, run, now) is { } stopped)
+            {
+                output.WriteLine(stopped);
+                output.WriteLine(TeamStyle.CloseHint(run.RunId, liveness));
+            }
+
+            foreach (var gate in run.Waiting)
+            {
+                output.WriteLine($"  {Markup.Escape(gate.Brief)}");
+                output.WriteLine($"  loadout team gate {Markup.Escape(run.RunId)} --gate {Markup.Escape(gate.Id)} --answer {Markup.Escape(gate.Choices[0])}");
+            }
+
+            foreach (var node in run.Nodes)
+            {
+                if (TakeOver(run, node) is { } command)
+                {
+                    output.WriteLine($"  [dim]take over: {Markup.Escape(command)}[/]");
+                }
+            }
 
             return CommandOutput.Success();
         }
@@ -1099,7 +1116,7 @@ public sealed class TeamStatusCommand : AsyncCommand<TeamStatusCommand.Settings>
         var now = _time.GetUtcNow();
         var shown = 0;
 
-        foreach (var id in _journal.List(LiveLooked))
+        foreach (var id in _journal.List(int.MaxValue))
         {
             if (_journal.Summarise(id) is not { Succeeded: true, Value: { Running: true } run })
             {
