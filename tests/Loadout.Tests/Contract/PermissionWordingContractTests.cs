@@ -115,4 +115,107 @@ public sealed class PermissionWordingContractTests
         await NodePermissions.AnswerAsync(run, asked.Id, new AskAnswer(false, NodePermissions.Told(false, null), "no"));
         await calling;
     }
+
+    /// <summary>Waits for the first question the answerer leaves, or null after twenty seconds.</summary>
+    private static async Task<PendingAsk?> AskedAsync(string run)
+    {
+        for (var tries = 0; tries < 200; tries++)
+        {
+            if (NodePermissions.Pending(run).FirstOrDefault() is { } asked)
+            {
+                return asked;
+            }
+
+            await Task.Delay(100);
+        }
+
+        return null;
+    }
+
+    private static string Behaviour(JsonElement answer) =>
+        JsonDocument.Parse(answer.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!)
+            .RootElement.GetProperty("behavior").GetString()!;
+
+    [BuiltCliFact]
+    public async Task Don_t_ask_any_role_again_is_offered_and_reaches_another_role_s_nodes()
+    {
+        using var loadout = new LoadoutProcess();
+        var run = Path.Combine(loadout.Home, "run");
+        var policy = await NodePermissions.WriteAsync(
+            run,
+            new NodePolicy("20261026-1200-abcd", "implementer", "role.implementer", [], [], Ask: true));
+
+        using (var session = await McpServerContractTests.StartAsync(loadout.Talking("mcp", "serve", "--policy", policy)))
+        {
+            var calling = session.RequestAsync("tools/call", new
+            {
+                name = "loadout_permission",
+                arguments = new { tool_name = "Bash", input = new { command = "git apply fix.patch" }, tool_use_id = "toolu_1" },
+            });
+
+            var asked = await AskedAsync(run);
+            asked.Should().NotBeNull();
+
+            var every = NodePermissions.EveryRoleOption("Bash(git apply:*)");
+            asked!.Options.Should().Equal("yes", NodePermissions.AlwaysOption("Bash(git apply:*)"), every, "no");
+
+            await NodePermissions.AnswerAsync(run, asked.Id, new AskAnswer(true, NodePermissions.Told(true, null), every));
+            Behaviour(await calling).Should().Be("allow");
+        }
+
+        RunGrants.For(run, RunGrants.EveryRole).Should().Equal("Bash(git apply:*)");
+
+        // Another role, which never asked: allowed at once, with no question left.
+        var reviewer = await NodePermissions.WriteAsync(
+            run,
+            new NodePolicy("20261026-1200-abcd", "reviewer", "role.reviewer", [], [], Ask: true));
+
+        using var second = await McpServerContractTests.StartAsync(loadout.Talking("mcp", "serve", "--policy", reviewer));
+        var allowed = await second.RequestAsync("tools/call", new
+        {
+            name = "loadout_permission",
+            arguments = new { tool_name = "Bash", input = new { command = "git apply other.patch" }, tool_use_id = "toolu_2" },
+        });
+
+        Behaviour(allowed).Should().Be("allow");
+    }
+
+    [BuiltCliFact]
+    public async Task A_node_already_working_follows_a_change_of_autonomy_at_its_next_call()
+    {
+        using var loadout = new LoadoutProcess();
+        var run = Path.Combine(loadout.Home, "run");
+
+        // Started supervised with somebody watching: it would ask.
+        var policy = await NodePermissions.WriteAsync(
+            run,
+            new NodePolicy("20261026-1200-abcd", "implementer", "role.implementer", [], [], Ask: true, Watched: true));
+
+        await RunControl.SetAutonomyAsync(run, "autonomous");
+
+        using var session = await McpServerContractTests.StartAsync(loadout.Talking("mcp", "serve", "--policy", policy));
+        var refused = await session.RequestAsync("tools/call", new
+        {
+            name = "loadout_permission",
+            arguments = new { tool_name = "Bash", input = new { command = "git apply fix.patch" }, tool_use_id = "toolu_1" },
+        });
+
+        Behaviour(refused).Should().Be("deny", "made autonomous, it asks nobody");
+        NodePermissions.Pending(run).Should().BeEmpty("nothing was put to a person");
+
+        // And back: made supervised, the next call is put to a person again.
+        await RunControl.SetAutonomyAsync(run, "supervised");
+
+        var calling = session.RequestAsync("tools/call", new
+        {
+            name = "loadout_permission",
+            arguments = new { tool_name = "Bash", input = new { command = "git apply fix.patch" }, tool_use_id = "toolu_2" },
+        });
+
+        var asked = await AskedAsync(run);
+        asked.Should().NotBeNull("made supervised, with somebody watching, it asks");
+
+        await NodePermissions.AnswerAsync(run, asked!.Id, new AskAnswer(false, NodePermissions.Told(false, null), "no"));
+        await calling;
+    }
 }

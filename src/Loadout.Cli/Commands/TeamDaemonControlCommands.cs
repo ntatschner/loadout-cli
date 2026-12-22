@@ -228,16 +228,33 @@ public sealed class TeamDaemonStopCommand(
 
 /// <summary>Restarts the daemon with the settings it was started with.</summary>
 /// <remarks>
+/// <para>
 /// The daemon restarts itself: it knows how it was started and when its runs
 /// have finished, and this command knows neither. So this asks, watches for a
 /// while, and says what it saw.
+/// </para>
+/// <para>
+/// Which means the new daemon inherits the old one's environment, not the
+/// environment of the terminal this ran in, and so does every session it
+/// hosts for Studio. A variable set since the old one started - a token an
+/// MCP server's header names as ${NAME}, say - is not there, and the first
+/// sign of it is that server answering 401. Carrying the terminal's environment
+/// across would mean writing it, secrets and all, into the request file, so
+/// this says it instead, every time.
+/// </para>
 /// </remarks>
-[Description("Restart the running daemon with the same settings, after the runs it started have finished.")]
+[Description("Restart the running daemon with the same settings and environment, after the runs it started have finished.")]
 [CommandMeta(CommandCategory.Start, Intent = "daemon restart reload background", Mutates = true)]
 public sealed class TeamDaemonRestartCommand(
     IPlatformPaths paths, IProcessInspector processes, IAnsiConsole console, TimeProvider time)
     : DaemonControlCommand<DaemonStopSettings>(paths, processes, console, time)
 {
+    /// <summary>Said after every restart, asked for or only described.</summary>
+    internal const string KeepsEnvironment =
+        "[dim]The new daemon keeps the old one's environment variables, not this terminal's. "
+        + "A variable set since the old one started is not seen by it or by Studio's sessions. "
+        + "To pick one up: loadout daemon stop, then loadout daemon from a terminal that has it.[/]";
+
     /// <inheritdoc />
     public override async Task<int> ExecuteAsync(
         CommandContext context,
@@ -263,6 +280,7 @@ public sealed class TeamDaemonRestartCommand(
             output.WriteLine($"Would restart {Markup.Escape(Named(running))} with the settings it was started with"
                 + (settings.Now ? ", ending any run it started at once." : ", once the runs it started have finished.")
                 + " Nothing was written.");
+            output.WriteLine(KeepsEnvironment);
 
             return CommandOutput.Success();
         }
@@ -303,6 +321,7 @@ public sealed class TeamDaemonRestartCommand(
                 : $"[yellow]![/] {Markup.Escape(Named(running))} stopped, and no new daemon has appeared yet. "
                   + "Its window, or 'loadout doctor', will say whether one started; if not, start it with: "
                   + "loadout daemon");
+        output.WriteLine(KeepsEnvironment);
 
         return CommandOutput.Success();
     }

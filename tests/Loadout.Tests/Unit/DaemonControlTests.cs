@@ -169,6 +169,46 @@ public sealed class DaemonControlTests : IDisposable
         stopping.IsCancellationRequested.Should().BeTrue();
     }
 
+    /// <summary>
+    /// A restart waits for the jobs Studio started too, but only until its
+    /// deadline: past that it goes ahead and they read back as interrupted.
+    /// </summary>
+    [Fact]
+    public async Task A_restart_waits_for_running_jobs_until_the_deadline()
+    {
+        var daemon = Daemon(new Held());
+        var finish = new TaskCompletionSource<(string, int?, string?)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var stopping = new CancellationTokenSource();
+
+        daemon.Jobs = new CommandJobs(new NoCommands(), TimeProvider.System);
+        daemon.JobsWaitFor = TeamDaemonCommand.Glance * 3;
+        daemon.Jobs.Track("team-start", "team run", ["team", "run"], null, (_, _) => finish.Task);
+
+        await DaemonControl.StopAsync(_paths, new DaemonStopRequest(Now: false, Restart: true));
+
+        var watching = daemon.WatchAsync(stopping, Output());
+
+        await Task.Delay(TeamDaemonCommand.Glance * 2 + TimeSpan.FromMilliseconds(500));
+
+        stopping.IsCancellationRequested.Should().BeFalse("a job from Studio is still running and the deadline has not passed");
+
+        (await Task.WhenAny(watching, Task.Delay(TimeSpan.FromSeconds(15))))
+            .Should().BeSameAs(watching, "past the deadline it restarts whatever is still running");
+
+        stopping.IsCancellationRequested.Should().BeTrue();
+        daemon.Jobs.RunningCount.Should().Be(1, "the job was left, not waited for");
+
+        finish.SetResult(("done", 0, null));
+    }
+
+    private sealed class NoCommands : IStudioCommands
+    {
+        public IReadOnlyList<StudioCommand> Catalogue => [];
+
+        public Task<Loadout.Models.Results.OperationResult<IPipedProcess>> StartAsync(IReadOnlyList<string> words, CancellationToken ct) =>
+            throw new InvalidOperationException("Nothing is started here.");
+    }
+
     [Fact]
     public async Task A_stop_now_does_not_wait_for_anything()
     {
@@ -270,6 +310,11 @@ public sealed class DaemonControlTests : IDisposable
 
         started.Should().NotBeNull("a restart has to start something, and in the background");
         launcher.Detached.Should().BeNull("a window of its own is one more window that ends it when closed");
+
+        // 'daemon restart' says the successor keeps the old daemon's
+        // environment. That is true only while nothing here sets or strips it.
+        started.Environment.Should().BeNull("the successor inherits this daemon's environment, as the restart says");
+        started.RemoveEnvironmentPrefixes.Should().BeNull();
 
         started!.Arguments.Should().Contain("daemon")
             .And.NotContain("team", "the daemon is started by its own name, not the old one under 'team'");

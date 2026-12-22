@@ -1200,6 +1200,12 @@ public sealed class RunJournal : IRunJournal
                     (budget, uncapped) = Budgeted(entry, budget, uncapped);
                     break;
 
+                // Changed while it was going. What the run is now, which is what
+                // picking it up again carries on with.
+                case "run.autonomy":
+                    autonomy = entry.Text("autonomy") ?? autonomy;
+                    break;
+
                 // How many rounds in a row have asked for nothing. Two ends
                 // the run; one is worth somebody knowing about.
                 case "round.ended":
@@ -1616,6 +1622,8 @@ public sealed class RunJournal : IRunJournal
             "run.reopened" => "picked up again"
                 + (entry.Text("was") is { Length: > 0 } was ? $" (it had ended: {was})" : string.Empty)
                 + (entry.Text("session") is { Length: > 0 } ? ", the lead resuming its own session" : ", with a fresh lead told where it got to"),
+            "run.autonomy" => $"made {entry.Text("autonomy") ?? "something this build does not know"}"
+                + (entry.Text("was") is { Length: > 0 } was ? $", from {was}" : string.Empty),
             "run.budget" => (Uncapped(entry) ? "budget cap taken off" : $"budget set to ${entry.Number("budget"):0.00}")
                 + (entry.Text("by") is { Length: > 0 } by ? $" by {by}" : string.Empty),
             "run.resolved" => $"dealt with: {entry.Text("action")}"
@@ -1648,7 +1656,7 @@ public sealed class RunJournal : IRunJournal
             "node.answered" => (entry.Yes("allowed") ? "was allowed " : "was refused ")
                 + entry.Word("tool")
                 + (entry.Word("chosen") is { } chosen
-                    && chosen.StartsWith("yes, and don't ask again", StringComparison.Ordinal)
+                    && NodePermissions.Remembers(chosen)
                         ? ", and won't be asked again this run"
                         : string.Empty),
             "permission.asked" => (entry.Yes("allowed") ? "allowed " : "refused ")

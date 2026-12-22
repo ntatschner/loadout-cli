@@ -5,19 +5,17 @@
   // not do yet is still within reach, and what is left to the terminal says
   // why.
   import CommandForm from '../lib/components/CommandForm.svelte';
-  import JobResult from '../lib/components/JobResult.svelte';
-  import { commands, SignedOut, type Job, type StudioCommand } from '../lib/api';
+  import { SignedOut, type StudioCommand } from '../lib/api';
   import { router } from '../lib/router.svelte';
   import { studio } from '../lib/state.svelte';
 
   let { rest, onlaunch }: { rest: string[]; onlaunch: () => void } = $props();
 
   let find = $state('');
-  let job = $state<Job | null>(null);
   let problem = $state<string | null>(null);
 
   const jobId = $derived(rest[0] === 'run' ? (rest[1] ?? null) : null);
-  const path = $derived(rest[0] === 'run' ? (job?.path ?? '') : rest.join(' '));
+  const path = $derived(rest[0] === 'run' ? '' : rest.join(' '));
   const chosen = $derived(studio.command(path));
 
   $effect(() => {
@@ -30,12 +28,10 @@
     });
   });
 
-  // Which command a job ran, so its area in the list stays open.
+  // A job's old address, which may be bookmarked, opens it on the Activity page.
   $effect(() => {
     if (jobId) {
-      commands.job(jobId).then((read) => (job = read), () => (job = null));
-    } else {
-      job = null;
+      router.replace('activity', 'job', jobId);
     }
   });
 
@@ -52,8 +48,6 @@
     return [...groups.entries()];
   });
 
-  const stateWord = (state: string) => (state === 'cancelled' ? 'stopped' : state);
-  const when = (at: string) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 </script>
 
 <div class="head"><div><h1>Commands</h1><span class="fact">everything Loadout can do, each with the line it runs</span></div></div>
@@ -62,20 +56,8 @@
   <aside class="memside" aria-label="Commands">
     <label class="find"><span class="ls-sr">Find a command</span><input type="search" name="find" placeholder="Find a command" bind:value={find} autocomplete="off" /></label>
 
-    {#if studio.jobs.length}
-      <section class="store" aria-labelledby="cm-recent">
-        <h2 class="ls-zone" id="cm-recent">Run from here</h2>
-        <ul class="slist">
-          {#each studio.jobs.slice(0, 8) as one (one.id)}
-            <li>
-              <a class="srow" href={`#commands/run/${one.id}`} aria-current={jobId === one.id ? 'page' : undefined}>
-                <span class="t">{one.path}</span><span class="x">{stateWord(one.state)} · {when(one.startedAt)}</span>
-              </a>
-            </li>
-          {/each}
-        </ul>
-      </section>
-    {/if}
+    <!-- What has run, from here or anywhere, is on the Activity page. -->
+    <p class="calm small"><a href="#activity">What is running and what has run</a> is on the Activity page.</p>
 
     <!-- Folded by area, since two hundred commands at once is a wall: the
          chosen command's area is open, and every area opens while finding. -->
@@ -85,7 +67,7 @@
         <ul class="slist">
           {#each list as one (one.path)}
             <li>
-              <a class="srow" href={`#commands/${one.path.split(' ').map(encodeURIComponent).join('/')}`} aria-current={!jobId && path === one.path ? 'page' : undefined}>
+              <a class="srow" href={`#commands/${one.path.split(' ').map(encodeURIComponent).join('/')}`} aria-current={path === one.path ? 'page' : undefined}>
                 <span class="t">{one.path}</span><span class="x">{one.description}</span>
               </a>
             </li>
@@ -100,14 +82,10 @@
   <section class="memmain" aria-label="Command">
     {#if problem}<p class="offline" role="alert">{problem}</p>{/if}
 
-    {#if jobId}
-      {#key jobId}
-        <JobResult id={jobId} onagain={(ran) => router.go('commands', ...ran.path.split(' '))} />
-      {/key}
-    {:else if chosen}
+    {#if chosen}
       <h2 class="topicname">loadout {chosen.path}</h2>
       {#key chosen.path}
-        <CommandForm command={chosen} {onlaunch} onstarted={(started) => router.go('commands', 'run', started.id)} />
+        <CommandForm command={chosen} {onlaunch} />
       {/key}
     {:else if studio.catalogue.length}
       <p class="calm">Choose a command to see what it takes and run it. Each area's own page does these better as it is built; this reaches everything in the meantime.</p>

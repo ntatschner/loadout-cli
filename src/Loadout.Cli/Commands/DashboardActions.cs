@@ -150,7 +150,7 @@ internal static partial class DashboardActions
     internal static readonly string[] Verbs =
     [
         "gate", "gates", "message", "stop", "forget", "close", "pause", "resume", "name", "pr", "say", "budget", "pickup",
-        "check", "followup-accept", "followup-dismiss", "grant-revoke", "restore", "purge", "restore-team", "purge-team",
+        "check", "followup-accept", "followup-dismiss", "grant-revoke", "grant-allow", "autonomy", "restore", "purge", "restore-team", "purge-team",
         "daemon-pause", "daemon-resume", "daemon-restart",
     ];
 
@@ -207,6 +207,18 @@ internal static partial class DashboardActions
                 Joined("--role", action.Role),
                 Joined("--rule", action.Rule),
             ]),
+
+            // Allowing something mid-run: the rule field carries what to allow,
+            // as the person typed it, and a role only where one was chosen,
+            // since the command gives it to every role otherwise. Joined, as
+            // above, because a command may start with a dash.
+            "grant-allow" => ("team grants allow", [
+                action.Run,
+                Joined("--allow", action.Rule),
+                .. action.Role is { Length: > 0 } only ? (string[])[Joined("--role", only)] : [],
+            ]),
+
+            "autonomy" => ("team autonomy", [action.Run, "--to", action.Autonomy ?? string.Empty]),
 
             // No --yes: naming a run is agreeing to it, so the command does not
             // ask and does not take the option. The page asks, by name, before
@@ -389,12 +401,17 @@ internal static partial class DashboardActions
     }
 
     /// <summary>Does what a button asked, by running the command it stands for.</summary>
+    /// <remarks>
+    /// Given jobs, a pick-up is kept as a <c>team-pickup</c> job naming the
+    /// run; without them, as before, it is only watched.
+    /// </remarks>
     internal static async Task<OperationResult> RanAsync(
         ICommandCatalogue commands,
         TimeProvider time,
         RunAction action,
         CommandOutput output,
-        CancellationToken ct)
+        CancellationToken ct,
+        CommandJobs? jobs = null)
     {
         ArgumentNullException.ThrowIfNull(commands);
         ArgumentNullException.ThrowIfNull(time);
@@ -433,6 +450,16 @@ internal static partial class DashboardActions
             return OperationResult.Fail("Say which grant: its role and its rule.", ExitCode.InvalidArguments);
         }
 
+        if (action.Verb is "grant-allow" && string.IsNullOrWhiteSpace(action.Rule))
+        {
+            return OperationResult.Fail("Say what to allow: a command, such as git apply, or a tool, such as WebFetch.", ExitCode.InvalidArguments);
+        }
+
+        if (action.Verb is "autonomy" && RunControl.AutonomyOf(action.Autonomy) is null)
+        {
+            return OperationResult.Fail("Say how it should behave: manual, supervised or autonomous.", ExitCode.InvalidArguments);
+        }
+
         if (action.Verb is "followup-accept" or "followup-dismiss" && action.FollowUps is not { Count: > 0 })
         {
             return OperationResult.Fail("Say which follow-up.", ExitCode.InvalidArguments);
@@ -448,6 +475,22 @@ internal static partial class DashboardActions
         // last tick of a handover, which judges the run again. Watched only
         // long enough to catch a refusal, like starting one, rather than
         // holding the page's request open for an hour.
+        // A pick-up is kept as a job naming the run, so the page that asked
+        // can follow it as it follows anything else it started. The run
+        // already exists, so the job is never cancelled: the run is stopped
+        // from its own entry.
+        if (action.Verb is "pickup" && jobs is not null)
+        {
+            var (job, picked) = await TrackedAsync(
+                jobs, commands, time, "team-pickup", command, [.. arguments, "--non-interactive"],
+                action.Origin, action.Run, started: static () => true, begun: null, failure: code => ActFailure(action, command, code), output, ct)
+                .ConfigureAwait(false);
+
+            return job.State == "done"
+                ? OperationResult.Ok()
+                : OperationResult.Fail(ActFailure(action, command, picked), (ExitCode)picked);
+        }
+
         var code = action.Verb is "pickup" or "check"
             ? await InBackgroundAsync(commands, time, command, [.. arguments, "--non-interactive"], output, ct)
                 .ConfigureAwait(false)
@@ -460,12 +503,16 @@ internal static partial class DashboardActions
             return OperationResult.Ok();
         }
 
+        return OperationResult.Fail(ActFailure(action, command, code), (ExitCode)code);
+    }
+
+    /// <summary>What to tell the page when something it asked of a run ended with this exit code.</summary>
+    private static string ActFailure(RunAction action, string command, int code) =>
         // The words went to the terminal serving this page, and an exit code is
         // all that crosses back. Saying only "exit code 1" sends somebody to
         // that terminal to find out what happened, which is where they were
         // before the page could do any of this — so the ones worth naming are
         // named, and the rest says plainly where the reason is.
-        return OperationResult.Fail(
             (ExitCode)code switch
             {
                 ExitCode.ProjectNotFound =>
@@ -500,6 +547,11 @@ internal static partial class DashboardActions
                 ExitCode.InvalidArguments when action.Verb == "grant-revoke" =>
                     "That is no longer allowed without asking: it was already taken back. "
                     + "Reload the page to see what is.",
+                ExitCode.InvalidArguments when action.Verb == "grant-allow" =>
+                    "That cannot be allowed while the run goes, or the run has finished. "
+                    + "The terminal serving this page says why.",
+                ExitCode.InvalidArguments when action.Verb == "autonomy" =>
+                    "That run has finished, so it cannot be changed. Pick it up with the autonomy you want instead.",
                 ExitCode.InvalidArguments when action.Verb is "followup-accept" or "followup-dismiss" =>
                     "That follow-up has already been accepted or dismissed, or the run has no follow-up "
                     + "by that name. The terminal serving this page says which.",
@@ -511,9 +563,7 @@ internal static partial class DashboardActions
                     "That is not something this can be asked of that run.",
                 _ => $"'{command}' ended with exit code {code}. The terminal serving this page "
                      + "has the reason.",
-            },
-            (ExitCode)code);
-    }
+            };
 
     /// <summary>
     /// Starts a team, by typing the command somebody would have typed.
@@ -699,15 +749,31 @@ internal static partial class DashboardActions
     [System.Text.RegularExpressions.GeneratedRegex(@"^\s*(?:[-*\u2022]|\d+[.)])\s+")]
     private static partial System.Text.RegularExpressions.Regex ListMarker();
 
-    internal static async Task<OperationResult> BeganAsync(
+    /// <summary>
+    /// The id a run started from the page is given: the form a run makes for
+    /// itself, chosen here so the page can be told it before the run exists.
+    /// </summary>
+    internal static string ChooseRunId(TimeProvider time) =>
+        $"{time.GetUtcNow():yyyyMMdd-HHmm}-{Guid.NewGuid().ToString("N")[..4]}";
+
+    /// <remarks>
+    /// Given jobs, the start is kept as a <c>team-start</c> job; without them
+    /// it is only watched. <c>runExists</c> says whether the run with an id has
+    /// begun, which is its journal existing: the job ends done as soon as it
+    /// answers true, and cannot be cancelled after.
+    /// </remarks>
+    internal static async Task<OperationResult<TeamStarted>> BeganAsync(
         ICommandCatalogue commands,
         TimeProvider time,
         StartRequest asking,
         CommandOutput output,
-        CancellationToken ct)
+        CancellationToken ct,
+        CommandJobs? jobs = null,
+        Func<string, bool>? runExists = null)
     {
         ArgumentNullException.ThrowIfNull(asking);
         ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(time);
 
         // Refused here, in the words the command would use, because the page
         // cannot see the command's words: only its exit code comes back. A
@@ -717,15 +783,40 @@ internal static partial class DashboardActions
             && !Loadout.Models.Teams.TeamDuration.IsNever(after)
             && Loadout.Models.Teams.TeamDuration.Parse(after) is null)
         {
-            return OperationResult.Fail(Loadout.Models.Teams.TeamDuration.Refusal(after), ExitCode.InvalidArguments);
+            return OperationResult<TeamStarted>.Fail(Loadout.Models.Teams.TeamDuration.Refusal(after), ExitCode.InvalidArguments);
         }
 
+        // Chosen here rather than by the run, so the page that asked can be
+        // told which run it started without waiting for the run to say.
+        var runId = ChooseRunId(time);
         var arguments = Starting(asking);
+        arguments.Add("--run-id");
+        arguments.Add(runId);
 
         output.WriteLine(
             $"[dim]{time.GetUtcNow().ToLocalTime():HH:mm}[/] from the dashboard: "
             + $"team run {Markup.Escape(asking.Team)}"
             + (asking.Project is { Length: > 0 } on ? $" on {Markup.Escape(on)}" : string.Empty));
+
+        // Kept as a job where there are jobs: it ends done, naming the run, as
+        // soon as the run's journal exists or the start has had long enough to
+        // be refused, and failed with the reason if it was. The run carries on
+        // after; the job does not own it.
+        if (jobs is not null)
+        {
+            bool Begun() => runExists?.Invoke(runId) == true;
+
+            var (job, code) = await TrackedAsync(
+                jobs, commands, time, "team-start", "team run", arguments, asking.Origin, runId,
+                started: Begun, begun: Begun, failure: exit => StartFailure(asking, exit), output, ct)
+                .ConfigureAwait(false);
+
+            return job.State == "done"
+                ? OperationResult<TeamStarted>.Ok(new TeamStarted(runId, job.Id))
+                : OperationResult<TeamStarted>.Fail(
+                    job.State == "cancelled" ? "The start was cancelled before the run began." : StartFailure(asking, code),
+                    (ExitCode)code);
+        }
 
         // Started here and finished wherever it finishes: whatever it ends up
         // doing is written where the schedules write theirs.
@@ -736,14 +827,73 @@ internal static partial class DashboardActions
         {
             // A whole run inside four seconds. Unusual and not wrong: a team
             // whose goal was already met ends this fast.
-            return OperationResult.Ok();
+            return OperationResult<TeamStarted>.Ok(new TeamStarted(runId));
         }
 
-        // Written here rather than relayed, because what crosses back from the
-        // command is an exit code and the words went to the console. Each one
-        // names what to do next: a page that says only "that failed" sends
-        // somebody to a terminal, which is where they were before.
-        return OperationResult.Fail(
+        return OperationResult<TeamStarted>.Fail(StartFailure(asking, exit), (ExitCode)exit);
+    }
+
+    /// <summary>
+    /// Keeps a command that goes on for as long as a run does as a job, and
+    /// waits for the job to end: done, naming the run, once the run has begun
+    /// or the command has had long enough to refuse; failed with the reason
+    /// when it exits non-zero first.
+    /// </summary>
+    /// <remarks>
+    /// <c>started</c> says whether the run exists. A cancel asks it: once it
+    /// answers true the job is no longer cancelled, since the run is stopped
+    /// from its own entry. <c>begun</c> is asked while the job waits, ending
+    /// the wait as done once it answers true, or is null to wait out the whole
+    /// time a refusal could take.
+    /// </remarks>
+    private static async Task<(CommandJob Job, int Code)> TrackedAsync(
+        CommandJobs jobs,
+        ICommandCatalogue commands,
+        TimeProvider time,
+        string kind,
+        string command,
+        IReadOnlyList<string> arguments,
+        string? origin,
+        string runId,
+        Func<bool> started,
+        Func<bool>? begun,
+        Func<int, string> failure,
+        CommandOutput output,
+        CancellationToken stopping)
+    {
+        var code = (int)ExitCode.GeneralFailure;
+
+        var job = jobs.Track(kind, command, [.. command.Split(' '), .. arguments], origin, async (job, token) =>
+        {
+            job.Uncancellable = started;
+            code = await InBackgroundAsync(commands, time, command, arguments, output, token, begun, stopping)
+                .ConfigureAwait(false);
+
+            if (code == (int)ExitCode.Success)
+            {
+                return ("done", (int?)null, (string?)runId);
+            }
+
+            jobs.Say(job, failure(code), error: true);
+
+            return ("failed", (int?)code, (string?)null);
+        });
+
+        await job.Settled.ConfigureAwait(false);
+
+        return (job, code);
+    }
+
+    /// <summary>
+    /// What to tell the page when a start exited with this code.
+    /// </summary>
+    /// <remarks>
+    /// Written here rather than relayed, because what crosses back from the
+    /// command is an exit code and the words went to the console. Each one
+    /// names what to do next: a page that says only "that failed" sends
+    /// somebody to a terminal, which is where they were before.
+    /// </remarks>
+    private static string StartFailure(StartRequest asking, int exit) =>
             (ExitCode)exit switch
             {
                 ExitCode.ProjectNotFound =>
@@ -767,14 +917,18 @@ internal static partial class DashboardActions
                     + "Find it in the runs pane; the terminal serving this page names it.",
                 _ => $"That run ended immediately, with exit code {exit}. The terminal serving this "
                      + "page has the reason.",
-            },
-            (ExitCode)exit);
-    }
+            };
 
     /// <summary>
     /// Runs a command that goes on for as long as a run does, and answers once
     /// it has either refused or had long enough to have.
     /// </summary>
+    /// <remarks>
+    /// <c>started</c> is asked every <see cref="Looks"/> while it waits: true
+    /// ends the wait early, as success, because the run has begun. It is given
+    /// only for a job, whose cancelling then ends the wait with the
+    /// cancellation rather than with success.
+    /// </remarks>
     /// <returns>The command's exit code if it ended that quickly, else success.</returns>
     private static async Task<int> InBackgroundAsync(
         ICommandCatalogue commands,
@@ -782,14 +936,22 @@ internal static partial class DashboardActions
         string command,
         IReadOnlyList<string> arguments,
         CommandOutput output,
-        CancellationToken ct)
+        CancellationToken ct,
+        Func<bool>? started = null,
+        CancellationToken stopping = default)
     {
+        // Its own source, made now, because the token handed in may belong to
+        // a job that is disposed of once it ends, while the command goes on.
+        // Linked to the daemon's stopping token as well, which outlives the
+        // job: a run the job started still ends when the daemon stops.
+        var forCommand = CancellationTokenSource.CreateLinkedTokenSource(ct, stopping);
+
         var running = Task.Run(
             async () =>
             {
                 try
                 {
-                    var code = await commands.RunAsync(command, arguments, ct).ConfigureAwait(false);
+                    var code = await commands.RunAsync(command, arguments, forCommand.Token).ConfigureAwait(false);
 
                     if (code != (int)ExitCode.Success)
                     {
@@ -808,15 +970,45 @@ internal static partial class DashboardActions
 
                     return (int)ExitCode.GeneralFailure;
                 }
+                finally
+                {
+                    forCommand.Dispose();
+                }
             },
             CancellationToken.None);
 
-        var settled = await Task.WhenAny(running, Task.Delay(Settles, ct)).ConfigureAwait(false);
+        if (started is null)
+        {
+            var settled = await Task.WhenAny(running, Task.Delay(Settles, ct)).ConfigureAwait(false);
 
-        return settled == (Task)running
-            ? await running.ConfigureAwait(false)
-            : (int)ExitCode.Success;
+            return settled == (Task)running
+                ? await running.ConfigureAwait(false)
+                : (int)ExitCode.Success;
+        }
+
+        var deadline = Task.Delay(Settles, ct);
+
+        while (true)
+        {
+            var look = Task.Delay(Looks, ct);
+            var first = await Task.WhenAny(running, deadline, look).ConfigureAwait(false);
+
+            if (first == running)
+            {
+                return await running.ConfigureAwait(false);
+            }
+
+            ct.ThrowIfCancellationRequested();
+
+            if (first == deadline || started())
+            {
+                return (int)ExitCode.Success;
+            }
+        }
     }
+
+    /// <summary>How often a job's start looks for the run's journal.</summary>
+    private static readonly TimeSpan Looks = TimeSpan.FromMilliseconds(100);
 
     /// <summary>
     /// How long a start is watched before it is called started.

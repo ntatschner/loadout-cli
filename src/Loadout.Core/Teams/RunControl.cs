@@ -39,6 +39,56 @@ public static class RunControl
     /// <summary>What the run may now spend, in USD, when somebody has changed it.</summary>
     public const string BudgetFile = "control-budget";
 
+    /// <summary>How the run now behaves, when somebody has changed it while it was going.</summary>
+    public const string AutonomyFile = "control-autonomy";
+
+    /// <summary>The three ways a run can behave, from most asking to least.</summary>
+    public static IReadOnlyList<string> Autonomies { get; } = ["manual", "supervised", "autonomous"];
+
+    /// <summary>The autonomy a word names, or null where it names none.</summary>
+    public static string? AutonomyOf(string? said) =>
+        said?.Trim().ToLowerInvariant() is { } word && Autonomies.Contains(word, StringComparer.Ordinal) ? word : null;
+
+    /// <summary>
+    /// What somebody changed the run's autonomy to while it was going, or null
+    /// where nobody has.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Read in two places, at two speeds. The run reads it between rounds, as
+    /// it reads the budget, so its own checkpoints follow from the next round.
+    /// Whatever answers a node's permission questions reads it on every
+    /// question, so whether a node may ask somebody follows at once.
+    /// </para>
+    /// <para>
+    /// Anything unreadable is not set, never a guess: a run stays as it was
+    /// told to be until somebody says otherwise in a word it knows.
+    /// </para>
+    /// </remarks>
+    public static string? Autonomy(string directory)
+    {
+        try
+        {
+            var path = Path.Combine(directory, AutonomyFile);
+
+            using var trace = ReadLedger.Begin(path);
+            return File.Exists(path) ? AutonomyOf(File.ReadAllText(path)) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Changes how the run behaves: its nodes' questions at once, its own checkpoints from its next round.</summary>
+    public static Task SetAutonomyAsync(string directory, string autonomy, CancellationToken ct = default)
+    {
+        var word = AutonomyOf(autonomy)
+            ?? throw new ArgumentException($"'{autonomy}' is not an autonomy.", nameof(autonomy));
+
+        return WriteAsync(directory, AutonomyFile, word, ct);
+    }
+
     /// <summary>
     /// The budget somebody set while the run was going, or null for the
     /// team's own.

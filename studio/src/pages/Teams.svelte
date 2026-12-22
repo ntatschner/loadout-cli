@@ -28,6 +28,7 @@
   import { commands, configuration, readJson, runs as runsApi, SignedOut, teamApi, type Choices, type Run } from '../lib/api';
   import { CommandList } from '../lib/commandList.svelte';
   import { runJob } from '../lib/jobs';
+  import { originOf } from '../lib/origin';
   import { router } from '../lib/router.svelte';
   import { studio } from '../lib/state.svelte';
   import { sheetPath, sheetWords, type SheetKind, type SheetTeam, type SheetValues } from '../lib/teamSheet';
@@ -279,10 +280,19 @@
         ...(v.dropped.length ? { dropProjectDoneWhen: v.dropped } : {}),
         ...(allowed.length ? { allow: allowed } : {}),
         ...(v.after ? { takeRecommendationAfter: v.after, onTimeout: v.timeout } : {}),
+        origin: originOf('teams', 'team start', v.team),
       });
 
       if (!answer.started) {
         throw new Error(answer.error ?? 'It did not start.');
+      }
+
+      // A daemon that says which run it started is linked to at once; an
+      // older one answers before the run has an id, so the list is watched.
+      if (answer.runId) {
+        reveal({ kind: 'run', id: answer.runId });
+
+        return `Started ${answer.runId}. Its page is open.`;
       }
 
       void follow(before, v.team, v.goal);
@@ -519,11 +529,11 @@
   const queuePlan = (team: string) => () => readJson<QueuePlan>('team queue plan', [team]);
 
   // run-next starts a team run, which goes on long after any page would wait
-  // for it, so it is started and left to the Jobs strip; the rest are quick
+  // for it, so it is started and left to the Activity button, which shows how it ends; the rest are quick
   // and are waited for.
   const queueAct = (path: string, words: string[], done: string) =>
     studio.perform(
-      () => (path === 'team queue run-next' ? commands.run(path, words) : runJob(path, words)),
+      () => (path === 'team queue run-next' ? commands.run(path, words, originOf('teams', path, words[0])) : runJob(path, words)),
       done,
       `$ loadout ${path} ${words.join(' ')}`,
       loadOverview,

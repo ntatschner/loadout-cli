@@ -167,4 +167,45 @@ public sealed class RunGrantsTests : IDisposable
 
         File.ReadAllText(path).Should().StartWith(before, "nothing written earlier is rewritten");
     }
+
+    [Fact]
+    public void A_grant_for_every_role_reaches_every_role_s_nodes()
+    {
+        const string command = """{"command":"git apply fix.patch"}""";
+
+        RunGrants.Agree(_directory, RunGrants.EveryRole, "Bash(git apply:*)", Noon);
+
+        foreach (var role in (string[])["role.implementer", "role.reviewer"])
+        {
+            NodePermissions.Decide(Policy() with { Role = role, Agreed = NodePermissions.Agreed(_directory, role) }, "Bash", command)
+                .Allowed.Should().BeTrue($"it was allowed for every role, {role} included");
+        }
+
+        RunGrants.In(_directory).Should().ContainSingle().Which.Role.Should().Be(RunGrants.EveryRole);
+        RunGrants.Named(RunGrants.EveryRole).Should().Be("every role");
+    }
+
+    [Fact]
+    public void A_role_s_own_grants_and_every_role_s_are_both_in_force_each_once()
+    {
+        RunGrants.Agree(_directory, "role.implementer", "Edit", Noon);
+        RunGrants.Agree(_directory, RunGrants.EveryRole, "Edit", Noon);
+        RunGrants.Agree(_directory, RunGrants.EveryRole, "WebFetch", Noon);
+
+        RunGrants.InForce(_directory, "role.implementer").Should().Equal("Edit", "WebFetch");
+        RunGrants.InForce(_directory, "role.reviewer").Should().Equal("Edit", "WebFetch");
+        RunGrants.For(_directory, "role.reviewer").Should().BeEmpty("a role's own file holds only its own");
+    }
+
+    [Fact]
+    public void An_every_role_grant_is_taken_back_under_every_role_and_not_under_one()
+    {
+        RunGrants.Agree(_directory, RunGrants.EveryRole, "Edit", Noon);
+
+        RunGrants.Revoke(_directory, "role.implementer", "Edit", Noon)
+            .Should().BeFalse("it was not given to that role, and a revoke there would take nothing back");
+        RunGrants.Revoke(_directory, RunGrants.EveryRole, "Edit", Noon).Should().BeTrue();
+
+        RunGrants.InForce(_directory, "role.implementer").Should().BeEmpty();
+    }
 }

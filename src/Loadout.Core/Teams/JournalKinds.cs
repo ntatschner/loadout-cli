@@ -31,6 +31,9 @@ public static class JournalKinds
     /// <summary>The run's budget was set or its cap taken off.</summary>
     public const string RunBudget = "run.budget";
 
+    /// <summary>Somebody changed how the run behaves while it was going.</summary>
+    public const string RunAutonomy = "run.autonomy";
+
     /// <summary>Somebody dealt with a run that ended short.</summary>
     public const string RunResolved = "run.resolved";
 
@@ -190,7 +193,7 @@ public static class JournalKinds
     /// <summary>Every kind, in no particular order.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
-        RunStarted, RunFinished, RunReopened, RunBudget, RunResolved, RunUnresolved, RunHandover,
+        RunStarted, RunFinished, RunReopened, RunBudget, RunAutonomy, RunResolved, RunUnresolved, RunHandover,
         RunNote, RunStalled, RunPaused, RunResumed, RunTold, RunRejudged, RunIntegrated,
         RunIntegrationConflicted, RoundStarted, RoundEnded, GoalUnmet, ConflictBriefed,
         CriterionChecked, CriteriaAgreed, CriteriaNone, CriteriaDefaults, Reading, ReadingChanged,

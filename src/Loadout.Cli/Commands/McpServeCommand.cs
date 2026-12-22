@@ -740,9 +740,13 @@ public sealed class LoadoutTools
 
         // What the person has agreed to for this role so far in the run, read
         // on every call because another node's answer may have added to it.
+        //
+        // And how the run behaves now, for the same reason: somebody may have
+        // made it supervised or autonomous since the node started, and the
+        // node's own policy still says what it was then.
         if (policy is not null && Path.GetDirectoryName(_scope.PolicyPath) is { Length: > 0 } run)
         {
-            policy = policy with { Agreed = NodePermissions.Agreed(run, policy.Role) };
+            policy = policy.Under(RunControl.Autonomy(run)) with { Agreed = NodePermissions.Agreed(run, policy.Role) };
         }
 
         var inputJson = input?.ValueKind is JsonValueKind.Object ? input.Value.GetRawText() : null;
@@ -833,7 +837,9 @@ public sealed class LoadoutTools
             // what it does, what it assumes and how you would know it worked.
             Kind: remedy is null ? "permission" : "remedy",
             Asked: remedy?.Asking(policy.Node, policy.Role),
-            Options: rule is null ? null : ["yes", NodePermissions.AlwaysOption(rule), "no"],
+            Options: rule is null
+                ? null
+                : ["yes", NodePermissions.AlwaysOption(rule), NodePermissions.EveryRoleOption(rule), "no"],
 
             // The plain line, the part refused and what the command does,
             // worked out here because this is the last place the call's whole
@@ -860,18 +866,28 @@ public sealed class LoadoutTools
                 + "Report what you needed and why rather than finding another way to do it.");
         }
 
-        if (answer.Allowed
-            && rule is not null
-            && string.Equals(answer.Chosen, NodePermissions.AlwaysOption(rule), StringComparison.OrdinalIgnoreCase))
+        // For this role, or for every role in the run: the second is the same
+        // grant written once where every role's nodes read it.
+        var remembered = !answer.Allowed || rule is null
+            ? null
+            : string.Equals(answer.Chosen, NodePermissions.AlwaysOption(rule), StringComparison.OrdinalIgnoreCase)
+                ? policy.Role
+                : string.Equals(answer.Chosen, NodePermissions.EveryRoleOption(rule), StringComparison.OrdinalIgnoreCase)
+                    ? RunGrants.EveryRole
+                    : null;
+
+        if (remembered is not null && rule is not null)
         {
             try
             {
-                NodePermissions.Agree(directory, policy.Role, rule, _time.GetUtcNow());
+                NodePermissions.Agree(directory, remembered, rule, _time.GetUtcNow());
 
                 return new PermissionDecision(
                     true,
                     $"The person running this team allowed it, and will not be asked about '{rule}' "
-                    + $"for the {policy.Role} role again this run.");
+                    + (remembered == RunGrants.EveryRole
+                        ? "for any role again this run."
+                        : $"for the {policy.Role} role again this run."));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

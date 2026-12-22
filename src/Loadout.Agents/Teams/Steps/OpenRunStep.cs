@@ -178,7 +178,11 @@ internal sealed class OpenRunStep
     {
         var team = request.Team;
 
+        // An id chosen by whoever started the run - the daemon, so the page
+        // that asked can link to the run before it has written anything - is
+        // used as given; the command checked its form and that it is new.
         var runId = resuming?.Summary.RunId
+            ?? request.RunId
             ?? $"{_time.GetUtcNow():yyyyMMdd-HHmm}-{Guid.NewGuid().ToString("N")[..4]}";
         var warnings = new List<string>();
 

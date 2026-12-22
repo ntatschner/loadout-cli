@@ -4,6 +4,7 @@
 // lead. The words match the classic dashboard's mapping (DashboardActions).
 import * as api from './api';
 import { quoted } from './commands';
+import { originOf } from './origin';
 import { studio } from './state.svelte';
 import { gateLine, type GateAnswer } from './teams';
 
@@ -45,6 +46,9 @@ export const runLines = {
   check: (run: string, number: number) => `$ loadout team handover ${run} --check ${number}`,
   accept: (run: string, id: string) => `$ loadout team follow-ups accept ${run} ${id}`,
   revoke: (run: string, role: string, rule: string) => `$ loadout team grants revoke ${run} --role ${quoted(role)} --rule ${quoted(rule)}`,
+  allow: (run: string, what: string, role = '') =>
+    `$ loadout team grants allow ${run} --allow ${quoted(what || '<command or tool>')}${role ? ` --role ${quoted(role)}` : ''}`,
+  autonomy: (run: string, to: string) => `$ loadout team autonomy ${run} --to ${to || '<manual, supervised or autonomous>'}`,
   dismiss: (run: string, id: string, why = '') => `$ loadout team follow-ups dismiss ${run} ${id}${why ? ` --why ${quoted(why)}` : ''}`,
 };
 
@@ -56,7 +60,11 @@ export const stop = (run: string) => studio.perform(() => api.runs.act(run, 'sto
 // and neither, rather than hand its lead the same questions again.
 export const pickUp = (run: string, answers: string[] = [], without = false) =>
   studio.perform(
-    () => api.runs.act(run, 'pickup', answers.length > 0 ? { answers } : without ? { withoutAnswers: true } : {}),
+    () =>
+      api.runs.act(run, 'pickup', {
+        ...(answers.length > 0 ? { answers } : without ? { withoutAnswers: true } : {}),
+        origin: originOf('teams', 'team resume', run),
+      }),
     answers.length > 0 ? 'Picked up with your answers' : without ? 'Picked up without answers' : 'Picked up where it stopped',
     runLines.pickUp(run, answers, without),
   );
@@ -76,6 +84,16 @@ export const dismissFollowUp = (run: string, id: string, why = '') =>
   );
 export const revokeGrant = (run: string, role: string, rule: string, then: () => Promise<unknown>) =>
   studio.perform(() => api.runs.act(run, 'grant-revoke', { role, rule }), `${role} will ask again`, runLines.revoke(run, role, rule), then);
+/** Allows a command or tool for a run that is going: every role, or one where given. */
+export const allowGrant = (run: string, what: string, role: string, then: () => Promise<unknown>) =>
+  studio.perform(
+    () => api.runs.act(run, 'grant-allow', role ? { rule: what, role } : { rule: what }),
+    `${role || 'Every role'} may use ${what} without asking`,
+    runLines.allow(run, what, role),
+    then,
+  );
+export const setAutonomy = (run: string, to: string) =>
+  studio.perform(() => api.runs.act(run, 'autonomy', { autonomy: to }), `Now ${to}: its nodes at their next call, the run from its next round`, runLines.autonomy(run, to));
 export const forget = (run: string) => studio.perform(() => api.runs.act(run, 'forget'), 'Forgotten, to the bin', runLines.forget(run));
 export const close = (run: string, confirmed: boolean) =>
   studio.perform(() => api.runs.act(run, 'close', { confirmed }), 'Ended: nothing was driving it', runLines.close(run) + (confirmed ? ' --yes' : ''));

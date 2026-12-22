@@ -573,7 +573,7 @@ no done-when yet, and can make it wait for another. Choose one with none and the
 form asks for them, one a line: write them, or press **Propose them** to have an
 agent suggest some to edit, then **Save them**. Nothing is saved until you do.
 **Run the next one** starts it as `loadout team queue run-next`
-would, and the Jobs strip follows it from there. While a batch picked on the
+would, and the **Activity** button shows how it ends. While a batch picked on the
 task board is going, the queue says who started it, how many are still to
 start and what it is waiting on, with **Stop after the current run**: that run
 finishes and the rest stay queued. A run started by hand from a task says so,
@@ -800,7 +800,16 @@ Studio builds a form from the command's own options, so it can't offer one the
 command doesn't take, and shows the line it'll run as you fill it in. **Run**
 runs exactly that line on the daemon; **Preview** adds `--dry-run` for a command
 that changes something. What it printed comes back on the page, with any secret
-taken out, and a toast says when it's finished.
+taken out, and a toast says when it's finished. Leave the page while it runs
+and come back, and the form finds it again: still running, or how it ended,
+until you press **Dismiss**.
+
+The **Activity** button, beside search at the top of every page, counts what
+is running: commands, team runs, the sessions Studio hosts and ideas being
+refined. It opens the newest, each with a way to stop it, and **See all** goes
+to the **Activity** page, which lists everything with what each command said.
+Starting a team run from a form is listed there too, and once the run has
+started it links to the run's own page, where you can stop it.
 
 It's how you reach the parts of Loadout that don't have a page of their own yet.
 Each command runs from your home folder, so a command that picks its project

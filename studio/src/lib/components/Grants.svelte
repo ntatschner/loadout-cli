@@ -1,6 +1,6 @@
 <script lang="ts">
   // What a run may do without asking, because somebody answered "yes, and
-  // don't ask again". Each stays in force for the rest of the run until it is
+  // don't ask again" or allowed it. A role of "*" is every role in the run. Each stays in force for the rest of the run until it is
   // revoked here, and a node still running asks again at its next call like it.
   import HaloButton from './HaloButton.svelte';
   import type { RunGrant } from '../api';
@@ -65,11 +65,11 @@
     <span class="count">{grants.length === 1 ? '1 thing' : `${grants.length} things`} · {roles.length === 1 ? '1 role' : `${roles.length} roles`}</span>
   </summary>
   <p class="ls-note">
-    You answered "yes, and don't ask again" to these. Every node of the role may do them for the rest of the run. Revoke one and the next call like it is
-    put to you again, even on a node that is running now.
+    You answered "yes, and don't ask again" to these, or allowed them. Every node of the role may do them for the rest of the run. Revoke one and the next
+    call like it is put to you again, even on a node that is running now.
   </p>
   {#each roles as [role, items] (role)}
-    <h3 class="role">{role}</h3>
+    <h3 class="role">{role === '*' ? 'Every role' : role}</h3>
     <ul class="list">
       {#each items as one (key(one))}
         <li>

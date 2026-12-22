@@ -11,9 +11,10 @@ const settled = (job: Job) => job.state !== 'running';
  * command said where it did not succeed, so a refusal reads as the command's
  * own sentence. Each read of the job, from the one that started it on, is
  * handed to `seen`, for a page that shows the command's output as it arrives.
+ * An `origin` from origin.ts lets the control that started it find it again.
  */
-export async function runJob(path: string, words: string[], patience = 120_000, seen?: (job: Job) => void): Promise<Job> {
-  let job = await commands.run(path, words);
+export async function runJob(path: string, words: string[], patience = 120_000, seen?: (job: Job) => void, origin?: string): Promise<Job> {
+  let job = await commands.run(path, words, origin);
   const until = Date.now() + patience;
   seen?.(job);
 
@@ -24,7 +25,7 @@ export async function runJob(path: string, words: string[], patience = 120_000, 
   }
 
   if (!settled(job)) {
-    throw new StillGoing(`'loadout ${path}' is still going. It carries on; the Jobs strip shows how it ends.`);
+    throw new StillGoing(`'loadout ${path}' is still going. It carries on; the Activity button shows how it ends.`);
   }
 
   if (job.state !== 'done') {

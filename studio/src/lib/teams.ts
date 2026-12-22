@@ -194,8 +194,42 @@ export function gateButtons(ask: GateAsk, typed = '', figure = '', reason = ''):
       return buttons;
     }
 
+    case 'permission': {
+      // Yes and No, and between them each way of not being asked again the
+      // question offers: for the role that asked, and for every role in the
+      // run. Sent as the short words the command takes, which it turns back
+      // into the option, so the line shown is one a person would type.
+      const options = ask.options ?? [];
+      const remembers = [
+        { starts: "yes, and don't ask again", word: 'always', label: 'Yes, and don’t ask this role again', glyph: '∞' },
+        { starts: "yes, and don't ask any role again", word: 'every-role', label: 'Yes, and don’t ask any role again', glyph: '∀' },
+      ].filter((one) => options.some((option) => option.startsWith(one.starts)));
+
+      return [
+        { label: 'Yes', kind: 'needs', solid: false, glyph: '✓', cmd: line('--answer yes') + why, said: 'You said yes, this once.', send: { answer: 'yes', reason: reason.trim() || null } },
+        ...remembers.map((one) => ({
+          label: one.label,
+          kind: 'needs' as const,
+          solid: false,
+          glyph: one.glyph,
+          cmd: line(`--answer ${one.word}`) + why,
+          said: `You said ${options.find((option) => option.startsWith(one.starts))}. It is listed under Allowed without asking.`,
+          send: { answer: one.word, reason: reason.trim() || null },
+        })),
+        {
+          label: 'No',
+          kind: '',
+          solid: false,
+          glyph: '✕',
+          cmd: line('--answer no') + why,
+          said: 'You said no. The run is told and goes on without it.',
+          send: { answer: 'no', reason: reason.trim() || null },
+        },
+      ];
+    }
+
     default:
-      // confirm, permission, outward, merge, and any kind this does not know.
+      // confirm, outward, merge, and any kind this does not know.
       return [
         { label: 'Yes', kind: 'needs', solid: false, glyph: '✓', cmd: line('--answer yes') + why, said: 'You said yes.', send: { answer: 'yes', reason: reason.trim() || null } },
         {

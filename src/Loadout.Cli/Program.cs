@@ -992,6 +992,7 @@ public static class Program
             {
                 grants.SetDescription("What a run may do without asking you again, and taking that back.");
                 grants.SetDefaultCommand<TeamGrantsCommand>();
+                grants.AddCommand<TeamGrantsAllowCommand>("allow");
                 grants.AddCommand<TeamGrantsRevokeCommand>("revoke");
             });
 
@@ -999,6 +1000,7 @@ public static class Program
             team.AddCommand<TeamMessageCommand>("message");
             team.AddCommand<TeamHaltCommand>("halt");
             team.AddCommand<TeamBudgetCommand>("budget");
+            team.AddCommand<TeamAutonomyCommand>("autonomy");
             team.AddCommand<TeamNameCommand>("name");
             team.AddCommand<TeamPrCommand>("pr");
             team.AddCommand<TeamSayCommand>("say");

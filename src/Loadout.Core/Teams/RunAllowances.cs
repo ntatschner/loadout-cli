@@ -1,8 +1,8 @@
 namespace Loadout.Core.Teams;
 
 /// <summary>
-/// Commands a run's nodes may run without asking, said before the run starts
-/// rather than agreed one question at a time.
+/// Commands and tools a run's nodes may use without asking, said before the
+/// run starts or while it is going, rather than agreed one question at a time.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -18,7 +18,7 @@ namespace Loadout.Core.Teams;
 /// widens what a node may run, never where it may write.
 /// </para>
 /// </remarks>
-public static class RunAllowances
+public static partial class RunAllowances
 {
     /// <summary>One command asked for and why it was not taken.</summary>
     public sealed record Refusal(string Asked, string Because);
@@ -29,7 +29,8 @@ public static class RunAllowances
     /// <remarks>
     /// A plain command - <c>git apply</c> - is a shell prefix: it allows that
     /// command with any arguments, as "don't ask again" does. A rule already
-    /// written as <c>Bash(...)</c> or <c>PowerShell(...)</c> is kept as it is.
+    /// written as <c>Bash(...)</c> or <c>PowerShell(...)</c> is kept as it is,
+    /// and so is a tool, named alone or with what it may be pointed at.
     /// </remarks>
     public static (IReadOnlyList<string> Rules, IReadOnlyList<Refusal> Refused) Parse(IEnumerable<string>? asked)
     {
@@ -58,7 +59,7 @@ public static class RunAllowances
             }
             else
             {
-                refused.Add(new Refusal(said, "it is not a shell command: write it as the command, such as git apply"));
+                refused.Add(new Refusal(said, "it is not a shell command or a tool: write it as the command, such as git apply, or the tool, such as WebFetch"));
             }
         }
 
@@ -69,20 +70,25 @@ public static class RunAllowances
     public static string Explain(IReadOnlyList<Refusal> refused) =>
         string.Join(" ", refused.Select(one => $"'{one.Asked}' cannot be allowed: {one.Because}."));
 
-    /// <summary>The rule a command comes to, or null where it names another tool.</summary>
+    /// <summary>The rule a command or a tool comes to, or null where it is neither.</summary>
+    /// <remarks>
+    /// A tool is named as the agent names it: <c>WebFetch</c> for every use of
+    /// it, or <c>WebFetch(https://learn.microsoft.com/*)</c> for some. An MCP
+    /// tool is recognised so that it can be refused by name. Anything else is
+    /// a shell command.
+    /// </remarks>
     private static string? Rule(string said)
     {
-        foreach (var tool in (string[])["Bash", "PowerShell"])
+        if (said.Contains('(', StringComparison.Ordinal) && said.EndsWith(')'))
         {
-            if (said.StartsWith(tool + "(", StringComparison.Ordinal) && said.EndsWith(')'))
-            {
-                return said;
-            }
+            var tool = said[..said.IndexOf('(', StringComparison.Ordinal)];
+
+            return ToolName().IsMatch(tool) ? said : null;
         }
 
-        if (said.Contains('(', StringComparison.Ordinal) && said.EndsWith(')') && char.IsUpper(said[0]))
+        if (ToolName().IsMatch(said) && !said.Contains(' ', StringComparison.Ordinal))
         {
-            return null;
+            return said;
         }
 
         var words = said.EndsWith(":*", StringComparison.Ordinal) ? said[..^2].TrimEnd() : said;
@@ -90,11 +96,46 @@ public static class RunAllowances
         return $"Bash({words}:*)";
     }
 
+    /// <summary>
+    /// A tool's name: a capital and letters after it, as <c>WebFetch</c>, or an
+    /// MCP tool's <c>mcp__server__tool</c>.
+    /// </summary>
+    [System.Text.RegularExpressions.GeneratedRegex("^([A-Z][A-Za-z0-9_]*|mcp__[A-Za-z0-9_-]+__[A-Za-z0-9_-]+)$")]
+    private static partial System.Text.RegularExpressions.Regex ToolName();
+
     /// <summary>Why a rule cannot be allowed up front, or null where it can.</summary>
     private static string? Why(string rule)
     {
         var open = rule.IndexOf('(', StringComparison.Ordinal);
-        var tool = rule[..open];
+        var tool = open < 0 ? rule : rule[..open];
+
+        // Handing work to an agent of the node's own making is never given,
+        // by a role or by anybody, because what that agent may do is nothing
+        // this run decided.
+        if (tool is "Agent" or "Task")
+        {
+            return "a node never starts agents of its own";
+        }
+
+        // What an MCP server's tool does is the server's to say, and sending,
+        // posting and publishing are all things one can do. A run's list is not
+        // a way past the two keys outward actions need, so these are allowed
+        // only by answering a node that asks, with the call in front of you.
+        if (tool.StartsWith("mcp__", StringComparison.Ordinal))
+        {
+            return "an MCP tool can reach outside this machine, so allow it by answering when a node asks";
+        }
+
+        if (tool is not ("Bash" or "PowerShell"))
+        {
+            return null;
+        }
+
+        if (open < 0)
+        {
+            return "it allows every command";
+        }
+
         var words = rule[(open + 1)..^1];
 
         if (words.EndsWith(":*", StringComparison.Ordinal))

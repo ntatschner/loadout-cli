@@ -42,6 +42,14 @@ namespace Loadout.Core.Teams;
 /// policy written before it was carried, which judges a write on its rules
 /// alone, as every policy did then.
 /// </param>
+/// <param name="Watched">
+/// Whether somebody could be asked at all when the node started, whatever the
+/// run's autonomy was then. Where somebody changes the autonomy while the node
+/// is working, <see cref="Ask"/> is worked out again from this and the new
+/// autonomy, so a run made supervised starts asking and one made autonomous
+/// stops. False on a policy written before it was carried, which keeps the
+/// answer it was written with.
+/// </param>
 public sealed record NodePolicy(
     string Run,
     string Node,
@@ -51,7 +59,22 @@ public sealed record NodePolicy(
     bool Ask = false,
     IReadOnlyList<RemedyStanding>? Remedies = null,
     IReadOnlyList<string>? Agreed = null,
-    WriteScope? Writes = null);
+    WriteScope? Writes = null,
+    bool Watched = false)
+{
+    /// <summary>
+    /// This policy under the autonomy somebody set while the run was going, or
+    /// as written where nobody has.
+    /// </summary>
+    /// <remarks>
+    /// Only <see cref="Ask"/> moves. What the node may run without asking is
+    /// its role's and its grants', and changing how a run behaves changes
+    /// neither.
+    /// </remarks>
+    public NodePolicy Under(string? autonomy) => autonomy is null || !Watched
+        ? this
+        : this with { Ask = autonomy != "autonomous" };
+}
 
 /// <summary>Where a node's file writes may land, as full directory paths.</summary>
 /// <param name="Closed">
@@ -1649,7 +1672,13 @@ public static partial class NodePermissions
     }
 
     /// <summary>Where a run keeps what the person agreed to for one role.</summary>
-    public static string AgreedFileName(string role) => $"agreed-{Safe(role)}.jsonl";
+    /// <remarks>
+    /// Grants for every role keep a file of their own. A role would have to be
+    /// called "every-role" to share it, and a role is a specialist's id, such
+    /// as role.implementer.
+    /// </remarks>
+    public static string AgreedFileName(string role) =>
+        role == RunGrants.EveryRole ? "agreed-every-role.jsonl" : $"agreed-{Safe(role)}.jsonl";
 
     /// <summary>The option that allows a call and stops asking about ones like it.</summary>
     /// <remarks>
@@ -1659,6 +1688,22 @@ public static partial class NodePermissions
     /// still recognised.
     /// </remarks>
     public static string AlwaysOption(string rule) => $"yes, and don't ask again for {AskWording.Rule(rule)}";
+
+    /// <summary>
+    /// The option that allows a call and stops asking every role in the run
+    /// about ones like it, not only the role that asked.
+    /// </summary>
+    /// <remarks>
+    /// Its own words, which do not start the way <see cref="AlwaysOption"/>
+    /// does, so "always" at a prompt still means the role that asked.
+    /// </remarks>
+    public static string EveryRoleOption(string rule) => $"yes, and don't ask any role again for {AskWording.Rule(rule)}";
+
+    /// <summary>Whether a chosen option was one that stops asking, for one role or for all.</summary>
+    public static bool Remembers(string? chosen) =>
+        chosen is { Length: > 0 }
+        && (chosen.StartsWith("yes, and don't ask again", StringComparison.Ordinal)
+            || chosen.StartsWith("yes, and don't ask any role again", StringComparison.Ordinal));
 
     /// <summary>What the node is told when the person allowed it.</summary>
     public const string AllowedOnce = "The person running this team allowed it, for this call only.";
@@ -1782,9 +1827,12 @@ public static partial class NodePermissions
         }
     }
 
-    /// <summary>What the person has agreed to for one role in this run, less anything taken back.</summary>
+    /// <summary>
+    /// What the person has agreed to for one role in this run, and for every
+    /// role, less anything taken back.
+    /// </summary>
     /// <remarks>Read through <see cref="RunGrants"/>, which keeps the file's format.</remarks>
-    public static IReadOnlyList<string> Agreed(string directory, string role) => RunGrants.For(directory, role);
+    public static IReadOnlyList<string> Agreed(string directory, string role) => RunGrants.InForce(directory, role);
 
     /// <summary>Records that the person agreed to a rule for one role, for the rest of this run.</summary>
     /// <remarks>

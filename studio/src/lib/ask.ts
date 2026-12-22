@@ -245,7 +245,7 @@ export async function approvePlan(plan: AskPlan, team: string | null, cap: strin
   if (plan.steps.some((step) => step.kind === 'start-team')) {
     await runner.start('team queue run-now', runNowWords(plan, team!, cap));
 
-    return `Started ${team} on ${tasks.length} task(s), sharing a cap of ${cap.trim().toLowerCase() === 'none' ? 'none' : usd(Number(cap.trim().replace(/^\$/, '')))}. The Jobs strip shows how it goes.`;
+    return `Started ${team} on ${tasks.length} task(s), sharing a cap of ${cap.trim().toLowerCase() === 'none' ? 'none' : usd(Number(cap.trim().replace(/^\$/, '')))}. The Activity button shows how it ends.`;
   }
 
   for (const step of tasks) {

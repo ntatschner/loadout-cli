@@ -113,9 +113,19 @@ those look identical from the outside.
 
 ## Releasing
 
-A release is cut by pushing an annotated tag, `vX.Y.Z`, on a commit whose
-`Directory.Build.props` already carries that version. Pushing the tag is what
-publishes. Running the Release workflow by hand from the Actions page builds
+The simplest way is **Cut a release** on the Actions page, run on main. Choose
+what the release carries (`feature` for a minor, `fix` for a patch, `breaking`,
+or `exact` with a version) and write the two or three sentences for the release
+page. It works out the version from the newest tag, and refuses a version you
+type that does not match what you chose. When main still declares the last
+release, it commits the new version to main, as a release commit does by hand.
+It tags that commit, adding the merged pull requests to your notes, and starts
+CI and Release. Tick **dry-run** to see the version, the commit and the notes
+without anything being pushed.
+
+By hand, a release is cut by pushing an annotated tag, `vX.Y.Z`, on a commit
+whose `Directory.Build.props` already carries that version. Pushing the tag is
+what publishes. Running the Release workflow itself by hand on a branch builds
 everything, goes green, and publishes nothing, which is easy to mistake for a
 release.
 

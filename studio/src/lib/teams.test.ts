@@ -68,6 +68,21 @@ describe('gateButtons', () => {
     expect(gateButtons(ask({ kind: gateKind('something new') })).some((one) => one.label === 'Think again')).toBe(false);
   });
 
+  it('offers a permission’s ways of not being asked again, as the short words the command takes', () => {
+    const permission = ask({
+      kind: 'permission',
+      options: ['yes', "yes, and don't ask again for 'git status' commands", "yes, and don't ask any role again for 'git status' commands", 'no'],
+    });
+
+    expect(gateButtons(permission).map((one) => one.label)).toEqual(['Yes', 'Yes, and don’t ask this role again', 'Yes, and don’t ask any role again', 'No']);
+    expect(gateButtons(permission).map((one) => one.send.answer)).toEqual(['yes', 'always', 'every-role', 'no']);
+    expect(gateButtons(permission)[2].cmd).toBe('$ loadout team gate 20261017-1402-ab3f --gate g1 --answer every-role --by dashboard');
+
+    // A question from a build that offered only one keeps only that one.
+    const older = ask({ kind: 'permission', options: ['yes', "yes, and don't ask again for 'git status' commands", 'no'] });
+    expect(gateButtons(older).map((one) => one.send.answer)).toEqual(['yes', 'always', 'no']);
+  });
+
   it('offers a budget’s answers and a figure of the person’s own', () => {
     const budget = ask({ kind: 'budget', options: ['Raise it to $40', 'Take the cap off'], recommendation: 'Raise it to $40' });
 

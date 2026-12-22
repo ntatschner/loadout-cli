@@ -19,7 +19,7 @@ namespace Loadout.Core.Security;
 /// </summary>
 public static partial class SecretRedactor
 {
-    private const string Placeholder = "[redacted]";
+    internal const string Placeholder = "[redacted]";
 
     /// <summary>Returns the text with recognisable credentials replaced.</summary>
     public static string Redact(string? text)
@@ -53,9 +53,10 @@ public static partial class SecretRedactor
 
     /// <summary>
     /// The value of an assignment or a flag: a quoted value taken whole, or
-    /// else everything up to the next whitespace.
+    /// else everything up to the next whitespace or double quote.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Half a secret is still a leak, so a quote is followed to its close. A
     /// quote that never closes, which is what a cut-off output leaves, runs to
     /// the end of its line rather than the end of the text. Inside either kind
@@ -63,9 +64,17 @@ public static partial class SecretRedactor
     /// (PowerShell) is part of the value. Reading one wrongly can only stretch
     /// a redaction, never shorten it, and the two quotes mirror each other so
     /// Studio's port and the shared cases stay simple.
+    /// </para>
+    /// <para>
+    /// An unquoted value stops at a double quote as well as at whitespace, and
+    /// keeps a backslash with the character after it. The daemon redacts
+    /// <c>--json</c> output line by line, and a value run on into the quote
+    /// closing its JSON string left the page unable to parse it; an escaped
+    /// quote inside the value is still taken.
+    /// </para>
     /// </remarks>
     private const string Value =
-        @"(?:""(?:\\""|`""|""""|[^""\r\n])*""?|'(?:\\'|`'|''|[^'\r\n])*'?|\S+)";
+        @"(?:""(?:\\""|`""|""""|[^""\r\n])*""?|'(?:\\'|`'|''|[^'\r\n])*'?|(?:\\\S|[^\s""])+)";
 
     /// <summary>
     /// A double-dash flag whose name suggests a credential, with its value

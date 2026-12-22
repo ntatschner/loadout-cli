@@ -97,7 +97,7 @@ public sealed class DaemonStartsWorkTests
         var held = new Held();
         var daemon = Daemon(held);
 
-        await daemon.BeganAsync(
+        var answered = await daemon.BeganAsync(
             new StartRequest("docs-crew", "check the docs", "loadout-cli", 3, "supervised"),
             Output(),
             CancellationToken.None);
@@ -111,7 +111,34 @@ public sealed class DaemonStartsWorkTests
             "--project", "loadout-cli",
             "--rounds", "3",
             "--autonomy", "supervised",
-            "--non-interactive");
+            "--non-interactive",
+            "--run-id", answered.Value!.RunId);
+
+        held.Release();
+    }
+
+    /// <summary>
+    /// The id the page is told is the id the run is given. Chosen by the
+    /// daemon so the page can link to the run before it has written anything;
+    /// an id that never reached the command would link to a run that does not
+    /// exist while the real one ran under another name.
+    /// </summary>
+    [Fact]
+    public async Task The_run_id_the_daemon_chose_reaches_the_command()
+    {
+        var held = new Held();
+        var daemon = Daemon(held);
+
+        var answered = await daemon.BeganAsync(
+            new StartRequest("docs-crew", "check the docs", "loadout-cli"),
+            Output(),
+            CancellationToken.None);
+
+        await held.Asked();
+
+        answered.Succeeded.Should().BeTrue(answered.Error);
+        answered.Value!.RunId.Should().MatchRegex(@"^\d{8}-\d{4}-[0-9a-f]{4}$");
+        held.Arguments.Should().ContainInOrder("--run-id", answered.Value!.RunId);
 
         held.Release();
     }

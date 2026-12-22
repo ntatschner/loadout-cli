@@ -222,6 +222,7 @@ public static class StudioCoverage
         ["team message"] = new("teams", StudioEffect.Changes),
         ["team halt"] = new("home", StudioEffect.Changes),
         ["team budget"] = new("teams", StudioEffect.Changes),
+        ["team autonomy"] = new("teams", StudioEffect.Changes),
         ["team name"] = Terminal("names a run's room in the office, which only the classic dashboard draws; Studio does not draw rooms"),
         ["team pr"] = new("teams", StudioEffect.Changes),
         ["pr list"] = new("teams", StudioEffect.Reads),
@@ -233,6 +234,7 @@ public static class StudioCoverage
         ["release plan"] = new("teams", StudioEffect.Reads),
         ["release cut"] = new("teams", StudioEffect.Changes),
         ["team grants"] = new("teams", StudioEffect.Reads),
+        ["team grants allow"] = new("teams", StudioEffect.Changes),
         ["team grants revoke"] = new("teams", StudioEffect.Changes),
         ["team say"] = new("teams", StudioEffect.Changes),
         ["team attach set"] = Terminal("sets the passphrase this page must be given separately, so it cannot be set from the page it guards"),
@@ -399,7 +401,7 @@ public static class StudioCoverage
     /// <summary>
     /// Options Studio never passes, by command, with why. Each is an
     /// agreement that has to be made in a terminal, on a command whose other
-    /// uses are fine from the page.
+    /// uses are fine from the page, or a value only the daemon chooses.
     /// </summary>
     public static IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Refused { get; } =
         new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal)
@@ -407,6 +409,10 @@ public static class StudioCoverage
             ["tools verify"] = new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["--agree"] = "agreeing to a tool's tests is made in a terminal on purpose",
+            },
+            ["team run"] = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["--run-id"] = "the daemon chooses it",
             },
         };
 }

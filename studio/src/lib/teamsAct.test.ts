@@ -29,7 +29,7 @@ vi.mock('./state.svelte', () => ({
   },
 }));
 
-const { acceptFollowUp, answerGate, checkOff, dismissFollowUp, pickUp, revokeGrant } = await import('./teamsAct');
+const { acceptFollowUp, allowGrant, answerGate, checkOff, dismissFollowUp, pickUp, revokeGrant, setAutonomy } = await import('./teamsAct');
 
 describe('answerGate', () => {
   it('sends an answer with its reason, and shows the same command', async () => {
@@ -64,7 +64,7 @@ describe('pickUp', () => {
     said.length = 0;
     await pickUp('r1', ['Merge through the gate', '-- yes, as built']);
 
-    expect(sent).toEqual([{ run: 'r1', verb: 'pickup', body: { answers: ['Merge through the gate', '-- yes, as built'] } }]);
+    expect(sent).toEqual([{ run: 'r1', verb: 'pickup', body: { answers: ['Merge through the gate', '-- yes, as built'], origin: 'teams/team%20resume/r1' } }]);
     expect(said).toEqual(['$ loadout team resume r1 --answer "Merge through the gate" --answer "-- yes, as built"']);
   });
 
@@ -73,16 +73,16 @@ describe('pickUp', () => {
     said.length = 0;
     await pickUp('r1', [], true);
 
-    expect(sent).toEqual([{ run: 'r1', verb: 'pickup', body: { withoutAnswers: true } }]);
+    expect(sent).toEqual([{ run: 'r1', verb: 'pickup', body: { withoutAnswers: true, origin: 'teams/team%20resume/r1' } }]);
     expect(said).toEqual(['$ loadout team resume r1 --without-answers']);
   });
 
-  it('sends nothing extra for a run that stopped on no questions', async () => {
+  it('sends only its origin for a run that stopped on no questions', async () => {
     sent.length = 0;
     said.length = 0;
     await pickUp('r1');
 
-    expect(sent).toEqual([{ run: 'r1', verb: 'pickup', body: {} }]);
+    expect(sent).toEqual([{ run: 'r1', verb: 'pickup', body: { origin: 'teams/team%20resume/r1' } }]);
     expect(said).toEqual(['$ loadout team resume r1']);
   });
 });
@@ -136,5 +136,30 @@ describe('grants', () => {
 
     expect(sent).toEqual([{ run: 'r1', verb: 'grant-revoke', body: { role: 'role.implementer', rule: 'Bash(git status:*)' } }]);
     expect(said).toEqual(['$ loadout team grants revoke r1 --role role.implementer --rule "Bash(git status:*)"']);
+  });
+
+  it('allows for every role unless one is chosen, sending the role only when it is', async () => {
+    sent.length = 0;
+    said.length = 0;
+    const then = vi.fn(async () => undefined);
+    await allowGrant('r1', 'git apply', '', then);
+    await allowGrant('r1', 'WebFetch', 'role.implementer', then);
+
+    expect(sent).toEqual([
+      { run: 'r1', verb: 'grant-allow', body: { rule: 'git apply' } },
+      { run: 'r1', verb: 'grant-allow', body: { rule: 'WebFetch', role: 'role.implementer' } },
+    ]);
+    expect(said).toEqual(['$ loadout team grants allow r1 --allow "git apply"', '$ loadout team grants allow r1 --allow WebFetch --role role.implementer']);
+  });
+});
+
+describe('autonomy', () => {
+  it('sends the autonomy chosen and shows the command', async () => {
+    sent.length = 0;
+    said.length = 0;
+    await setAutonomy('r1', 'autonomous');
+
+    expect(sent).toEqual([{ run: 'r1', verb: 'autonomy', body: { autonomy: 'autonomous' } }]);
+    expect(said).toEqual(['$ loadout team autonomy r1 --to autonomous']);
   });
 });

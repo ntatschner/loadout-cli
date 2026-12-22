@@ -116,6 +116,18 @@ public sealed class DashboardActionsTests
         action.Budget.Should().Be("40");
     }
 
+    /// <summary>
+    /// The control that asked for a pick-up names itself, so it can find its
+    /// job again after the page is left and come back to.
+    /// </summary>
+    [Fact]
+    public void The_page_s_origin_is_read_by_name()
+    {
+        using var body = System.Text.Json.JsonDocument.Parse("""{"origin":"teams/pickup/20261210-2200-f54e"}""");
+
+        DashboardServer.ActionFrom(Run, "pickup", body.RootElement).Origin.Should().Be("teams/pickup/20261210-2200-f54e");
+    }
+
     [Fact]
     public async Task A_pick_up_refused_for_unanswered_questions_says_to_answer_them()
     {
@@ -171,6 +183,53 @@ public sealed class DashboardActionsTests
 
         refused.Failed.Should().BeTrue();
         refused.Error.Should().Be("Say which grant: its role and its rule.");
+        commands.Ran.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Allowing_mid_run_passes_what_to_allow_joined_and_a_role_only_where_one_was_chosen()
+    {
+        Typed(new RunAction(Run, "grant-allow", Rule: "git apply"))
+            .Should().Be($"team grants allow {Run} --allow=git apply");
+        Typed(new RunAction(Run, "grant-allow", Rule: "WebFetch", Role: "role.implementer"))
+            .Should().Be($"team grants allow {Run} --allow=WebFetch --role=role.implementer");
+    }
+
+    [Fact]
+    public async Task Allowing_nothing_is_refused_before_anything_runs()
+    {
+        var commands = new Refusing(ExitCode.Success);
+
+        var refused = await DashboardActions.RanAsync(
+            commands, TimeProvider.System, new RunAction(Run, "grant-allow", Rule: " "), Quiet(), CancellationToken.None);
+
+        refused.Failed.Should().BeTrue();
+        commands.Ran.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Changing_the_autonomy_passes_it_and_the_page_s_field_is_read_by_name()
+    {
+        Typed(new RunAction(Run, "autonomy", Autonomy: "autonomous"))
+            .Should().Be($"team autonomy {Run} --to autonomous");
+
+        using var body = System.Text.Json.JsonDocument.Parse("""{"autonomy":"supervised"}""");
+
+        DashboardServer.ActionFrom(Run, "autonomy", body.RootElement).Autonomy.Should().Be("supervised");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("reckless")]
+    public async Task An_autonomy_that_is_not_one_is_refused_before_anything_runs(string? autonomy)
+    {
+        var commands = new Refusing(ExitCode.Success);
+
+        var refused = await DashboardActions.RanAsync(
+            commands, TimeProvider.System, new RunAction(Run, "autonomy", Autonomy: autonomy), Quiet(), CancellationToken.None);
+
+        refused.Failed.Should().BeTrue();
+        refused.Error.Should().Contain("manual, supervised or autonomous");
         commands.Ran.Should().BeEmpty();
     }
 

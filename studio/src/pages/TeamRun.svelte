@@ -29,7 +29,7 @@
   import { runJob } from '../lib/jobs';
   import { router } from '../lib/router.svelte';
   import { studio } from '../lib/state.svelte';
-  import { acceptFollowUp, answerGate, revokeGrant, carryOn, checkOff, close, dismissFollowUp, forget, hold, pickUp, runLines, setBudget, stop, tellLead } from '../lib/teamsAct';
+  import { acceptFollowUp, allowGrant, answerGate, revokeGrant, carryOn, checkOff, close, dismissFollowUp, forget, hold, pickUp, runLines, setAutonomy, setBudget, stop, tellLead } from '../lib/teamsAct';
   import { criteriaOf, crewOf, duration, gateOf, livenessOf, runWord, shapeOf, summaryOf, unowned } from '../lib/teamsData';
   import { money, type JournalLine } from '../lib/teams';
   import { lineFor } from '../lib/commandLine';
@@ -55,6 +55,11 @@
   let budget = $state('');
   let changing = $state(false);
   let forgetting = $state(false);
+  // Allowing a command or tool while the run goes: every role unless one is chosen.
+  let allowing = $state(false);
+  let allowWhat = $state('');
+  let allowRole = $state('');
+  const roles = $derived(run ? [...new Set(run.nodes.map((one) => one.role).filter(Boolean))] : []);
   // The plan of the task it works, open over the page.
   let planOpen = $state(false);
 
@@ -500,6 +505,18 @@
           {/if}
         </section>
         {#if run.running}
+          <section aria-labelledby="tr-posture">
+            <h2 class="ls-zone" id="tr-posture">How it behaves</h2>
+            <p class="calm small">
+              {run.autonomy ?? 'supervised'}. Its nodes follow a change at their next call, the run itself from its next round.
+            </p>
+            <div class="ls-answers col">
+              {#each ['manual', 'supervised', 'autonomous'].filter((one) => one !== (run.autonomy ?? 'supervised')) as to (to)}
+                <HaloButton label={`Make it ${to}`} size="small" cmd={runLines.autonomy(run.id, to)} disabledReason={watch} onpress={() => void setAutonomy(run.id, to)} />
+              {/each}
+              <HaloButton label="Allow a command" size="small" cmd={runLines.allow(run.id, allowWhat.trim(), allowRole)} disabledReason={watch} onpress={() => (allowing = true)} />
+            </div>
+          </section>
           <SayToNode run={run.id} lead disabledReason={watch} onsend={(message) => tellLead(run.id, message)} />
         {/if}
         <section aria-labelledby="tr-do">
@@ -639,6 +656,43 @@
     <div class="ls-field">
       <label class="lab" for="run-budget">US dollars, or none</label>
       <input id="run-budget" name="run-budget" class="ls-text" type="text" autocomplete="off" placeholder={summary?.cap ? String(summary.cap) : 'none'} bind:value={budget} />
+    </div>
+  </Dialog>
+{/if}
+
+{#if allowing && run}
+  <Dialog
+    title="Allow a command"
+    why="Its nodes stop being refused or asking about it from their next call. Nothing that pushes, chains commands or starts agents, and no MCP tool: answer a node that asks for those."
+    actions={[
+      {
+        label: 'Allow it',
+        kind: 'needs',
+        cmd: runLines.allow(run.id, allowWhat.trim(), allowRole),
+        disabledReason: allowWhat.trim() ? undefined : 'a command, such as git apply, or a tool, such as WebFetch',
+        onpress: () =>
+          void allowGrant(run!.id, allowWhat.trim(), allowRole, () => readGrants(run!.id)).then((ok) => {
+            if (ok) {
+              allowing = false;
+              allowWhat = '';
+            }
+          }),
+      },
+    ]}
+    onclose={() => (allowing = false)}
+  >
+    <div class="ls-field">
+      <label class="lab" for="run-allow">A command or a tool</label>
+      <input id="run-allow" name="run-allow" class="ls-text" type="text" autocomplete="off" placeholder="git apply" bind:value={allowWhat} />
+    </div>
+    <div class="ls-field">
+      <label class="lab" for="run-allow-role">For</label>
+      <select id="run-allow-role" name="run-allow-role" class="ls-text" bind:value={allowRole}>
+        <option value="">Every role</option>
+        {#each roles as role (role)}
+          <option value={role}>{role}</option>
+        {/each}
+      </select>
     </div>
   </Dialog>
 {/if}

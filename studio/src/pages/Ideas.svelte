@@ -29,6 +29,7 @@
   import { lineFor } from '../lib/commandLine';
   import { holdPlace } from '../lib/holdPlace';
   import { runJob } from '../lib/jobs';
+  import { originOf } from '../lib/origin';
   import { BACKFILL_WORDS, fieldWord, backfillLine, backfillPatience, backfillSummary, markWord, type BackfillOutcome } from '../lib/backfill';
   import { router } from '../lib/router.svelte';
   import { acceptWords, doneWhenLines, doneWhenWords, arrivalIn, gaps, keepUnchanged, LEVEL_DEFAULT, LEVELS, levelChosen, levelSaid, levelWord, needsChoice, nextStop, sendAnswers, stateWord, stopTarget, stopWords, TYPE_AGENT, TYPES, typeSaid, typeWord, type Arrival, type DumpItem, type IdeaLevel, type Question, type Round } from '../lib/ideas';
@@ -414,7 +415,9 @@
     }
 
     try {
-      await commands.run(path, words);
+      // Keyed on the step and the idea or dump it names, so the Activity
+      // panel can offer to come back here to the job.
+      await commands.run(path, words, originOf('ideas', path, words[0]));
       await studio.loadJobs();
 
       return true;
