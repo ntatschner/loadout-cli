@@ -21,6 +21,12 @@ namespace Loadout.Cli.Commands;
 /// input is read for the conversation id alone.
 /// </para>
 /// <para>
+/// Claude Code sends that input on standard input. Codex has no hook that runs
+/// unasked in a new home, so its <c>notify</c> setting runs this instead, with
+/// the input as the last argument and once a turn rather than once a
+/// conversation. A link already on record is therefore not written again.
+/// </para>
+/// <para>
 /// It prints nothing and always succeeds, for a stronger reason than the
 /// other hooks: whatever a session-start hook prints is put in front of the
 /// agent as context, and a failure is shown to the person as their session
@@ -29,8 +35,17 @@ namespace Loadout.Cli.Commands;
 /// </remarks>
 [Description("Record which launch a conversation belongs to. Run by the agent's own hook, not by a person.")]
 [CommandMeta(CommandCategory.Integration, Intent = "hook session start link conversation launch", Mutates = true)]
-public sealed class HookSessionStartCommand : AsyncCommand<GlobalSettings>
+public sealed class HookSessionStartCommand : AsyncCommand<HookSessionStartCommand.Settings>
 {
+    /// <summary>What the agent hands over.</summary>
+    public sealed class Settings : GlobalSettings
+    {
+        /// <summary>The hook's input, from an agent that passes it as an argument.</summary>
+        [CommandArgument(0, "[input]")]
+        [Description("The hook's input as JSON, from an agent that passes it as an argument. Read from standard input when left out.")]
+        public string? Payload { get; init; }
+    }
+
     private readonly ILaunchLedger _ledger;
     private readonly IEnvironmentProvider _environment;
     private readonly IAnsiConsole _console;
@@ -48,7 +63,7 @@ public sealed class HookSessionStartCommand : AsyncCommand<GlobalSettings>
     /// <inheritdoc />
     public override async Task<int> ExecuteAsync(
         CommandContext context,
-        GlobalSettings settings,
+        Settings settings,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -61,8 +76,10 @@ public sealed class HookSessionStartCommand : AsyncCommand<GlobalSettings>
             return CommandOutput.Success();
         }
 
-        var session = await SessionLinks.ReadSessionIdAsync(
-            Input ?? (Invocation.IsInputRedirected ? Console.In : null), cancellationToken).ConfigureAwait(false);
+        var session = settings.Payload is { Length: > 0 } payload
+            ? SessionLinks.ReadHookInput(payload.AsMemory()).SessionId
+            : await SessionLinks.ReadSessionIdAsync(
+                Input ?? (Invocation.IsInputRedirected ? Console.In : null), cancellationToken).ConfigureAwait(false);
 
         if (!SessionLinks.IsAgentSession(session))
         {
@@ -74,6 +91,16 @@ public sealed class HookSessionStartCommand : AsyncCommand<GlobalSettings>
             new CommandOutput(_console, settings).WriteLine(
                 $"Would file conversation {session} under launch {launch}. Nothing was changed.");
 
+            return CommandOutput.Success();
+        }
+
+        // The newest link is the one that counts, so only that one makes
+        // another pointless: a conversation resumed under a later launch and
+        // then again under this one has moved back.
+        if (settings.Payload is { Length: > 0 }
+            && (await _ledger.ReadLinksAsync(cancellationToken).ConfigureAwait(false)).Value?
+                .LastOrDefault(link => link.SessionId == session && link.Agent == agent)?.LaunchId == launch)
+        {
             return CommandOutput.Success();
         }
 

@@ -128,7 +128,7 @@ public sealed class LaunchPipelineTests : IAsyncLifetime
             // A stand-in Claude Code that speaks stream-json, for the headless
             // path. Found through the search paths the way a real one would
             // be on a machine where it is not on PATH.
-            AgentSearchPaths = { await WriteFakeClaudeAsync() },
+            AgentSearchPaths = { await WriteFakeClaudeAsync(), await WriteFakeCodexAsync() },
         };
 
         await configuration.SaveConfigAsync(config);
@@ -171,7 +171,11 @@ public sealed class LaunchPipelineTests : IAsyncLifetime
                 TimeProvider.System),
             _reaper,
             _tasks,
-            _transcripts);
+            _transcripts,
+            environment,
+            OperatingSystem.IsWindows()
+                ? new Loadout.Platform.Windows.WindowsDirectoryLinks()
+                : new Loadout.Platform.Unix.UnixDirectoryLinks());
     }
 
     /// <summary>Records whether the launch asked for a collection.</summary>
@@ -1236,6 +1240,81 @@ public sealed class LaunchPipelineTests : IAsyncLifetime
     /// for a one-word answer, and exits when its input closes. Nothing here
     /// depends on Claude Code being installed.
     /// </remarks>
+    private async Task<string> WriteFakeCodexAsync()
+    {
+        var directory = Path.Combine(_root, "fake-codex");
+        Directory.CreateDirectory(directory);
+
+        // Writes a conversation where Codex does, inside the home it was
+        // given, and refuses to resume one it cannot find there.
+        if (OperatingSystem.IsWindows())
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory, "codex.cmd"), string.Join("\r\n",
+                "@echo off",
+                "if \"%~1\"==\"--version\" (echo fake codex 9.9.9& exit /b 0)",
+                "if \"%~1\"==\"--help\" (echo resume --sandbox --config& exit /b 0)",
+                "if \"%~1\"==\"resume\" (if exist \"%CODEX_HOME%\\sessions\\2026\\rollout-%~2.jsonl\" (exit /b 0) else (exit /b 7))",
+                "mkdir \"%CODEX_HOME%\\sessions\\2026\"",
+                "echo {}> \"%CODEX_HOME%\\sessions\\2026\\rollout-kept.jsonl\"",
+                "echo {}> \"%CODEX_HOME%\\archived_sessions\\rollout-archived.jsonl\"",
+                "exit /b 0",
+                string.Empty));
+        }
+        else
+        {
+            var script = Path.Combine(directory, "codex");
+
+            await File.WriteAllTextAsync(script, string.Join('\n',
+                "#!/bin/sh",
+                "case \"$1\" in",
+                "  --version) echo 'fake codex 9.9.9'; exit 0 ;;",
+                "  --help) echo 'resume --sandbox --config'; exit 0 ;;",
+                "  resume) [ -f \"$CODEX_HOME/sessions/2026/rollout-$2.jsonl\" ] && exit 0; exit 7 ;;",
+                "esac",
+                "mkdir -p \"$CODEX_HOME/sessions/2026\"",
+                "echo '{}' > \"$CODEX_HOME/sessions/2026/rollout-kept.jsonl\"",
+                "echo '{}' > \"$CODEX_HOME/archived_sessions/rollout-archived.jsonl\"",
+                "exit 0",
+                string.Empty));
+
+            File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        return directory;
+    }
+
+    [Fact]
+    public async Task A_Codex_conversation_outlives_its_launch_and_a_later_launch_can_resume_it()
+    {
+        var codex = Path.Combine(_root, "home", ".codex");
+
+        var first = await _launcher.LaunchAsync(new LaunchRequest(ProjectSlug, "codex", Offline: true));
+
+        first.Succeeded.Should().BeTrue(first.Error);
+        first.Value!.AgentExitCode.Should().Be(0);
+        first.Value.Warnings.Should().NotContain(w => w.Contains("could not be kept"));
+
+        // The launch's own directory went, and took nothing it led to with it.
+        Directory.EnumerateDirectories(_paths.Paths.Runtime).Should().BeEmpty();
+        File.Exists(Path.Combine(codex, "sessions", "2026", "rollout-kept.jsonl")).Should().BeTrue();
+        File.Exists(Path.Combine(codex, "archived_sessions", "rollout-archived.jsonl")).Should().BeTrue();
+
+        var resumed = await _launcher.LaunchAsync(
+            new LaunchRequest(ProjectSlug, "codex", Offline: true, ResumeSessionId: "kept"));
+
+        resumed.Succeeded.Should().BeTrue(resumed.Error);
+        resumed.Value!.AgentExitCode.Should().Be(0, "the stand-in exits 7 when the conversation is not in its home");
+    }
+
+    [Fact]
+    public async Task A_dry_run_of_Codex_makes_nothing_in_the_home_directory()
+    {
+        var result = await _launcher.LaunchAsync(new LaunchRequest(ProjectSlug, "codex", Offline: true, DryRun: true));
+
+        result.Succeeded.Should().BeTrue(result.Error);
+        Directory.Exists(Path.Combine(_root, "home", ".codex")).Should().BeFalse();
+    }
+
     private async Task<string> WriteFakeClaudeAsync()
     {
         var directory = Path.Combine(_root, "fake-claude");

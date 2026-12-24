@@ -153,7 +153,7 @@ internal sealed class RuntimeReaper : IRuntimeReaper
     {
         try
         {
-            Directory.Delete(directory, recursive: true);
+            Platform.Common.DirectoryTree.Delete(directory);
 
             return true;
         }

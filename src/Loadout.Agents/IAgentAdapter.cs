@@ -137,12 +137,25 @@ public sealed record AgentLaunchContext(
 /// session that is already running: a node started from inside one would
 /// otherwise take those markers as its own and lose its transcript.
 /// </param>
+/// <param name="KeptDirectories">
+/// Directories the agent will write inside the launch's runtime directory that
+/// have to outlive it, or null for none. Named here and made by the launcher,
+/// because an invocation is built for a dry run too and that changes nothing.
+/// </param>
 public sealed record AgentInvocation(
     string Executable,
     IReadOnlyList<string> Arguments,
     IReadOnlyDictionary<string, string> Environment,
     IReadOnlyList<string>? Warnings = null,
-    IReadOnlyList<string>? RemoveEnvironmentPrefixes = null);
+    IReadOnlyList<string>? RemoveEnvironmentPrefixes = null,
+    IReadOnlyList<KeptDirectory>? KeptDirectories = null);
+
+/// <summary>
+/// A directory an agent writes for one launch that is kept somewhere lasting.
+/// </summary>
+/// <param name="Path">Where the agent will look, inside the runtime directory.</param>
+/// <param name="UnderHome">Where it is really kept, relative to the person's home directory.</param>
+public sealed record KeptDirectory(string Path, string UnderHome);
 
 /// <summary>
 /// Adapts one coding agent to the launcher (spec section 30).

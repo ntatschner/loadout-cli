@@ -174,7 +174,7 @@
 | `loadout dashboard password unlock` | Clear the wrong attempts and lockout, on this machine and at the link address |
 | `loadout dashboard pair` | Sign a phone in at the link address, to read and answer team runs there: prints a link that works once, for two minutes |
 | `loadout dashboard signal <state>` | Not for typing: a Claude Code session Studio started runs it from its own hooks to say it is waiting for you, waiting on background work of its own, asking for approval, or working again |
-| `loadout hook session-start --agent <agent>` | Not for typing: a Claude Code session Loadout launched runs it from its own hook as a conversation starts, so that resuming it later knows what it was launched for |
+| `loadout hook session-start --agent <agent>` | Not for typing: an agent session Loadout launched runs it, Claude Code from its own hook as a conversation starts and Codex as each turn ends, so that resuming it later knows what it was launched for |
 | `loadout team office check <set>` | Whether an office set's kit (with its rules) or tile scene can be used, and each thing wrong with it by name. A kit may lack parts: it lists which, and those are drawn in the built-in kit's shapes meanwhile |
 | `loadout team schedule add\|list\|remove` | Runs that should happen again and again on this machine |
 | `loadout team queue add\|list\|move\|remove\|plan\|settings\|run-next` | A team's queue of fully specified tasks, worked through one run at a time, each in a worktree of its own. Only a task with a title and a done-when gets in |
@@ -547,8 +547,12 @@ conversation quietly took the other's task, and with it the other's
 specialists. So a conversation from before links, or one Loadout didn't launch,
 now carries nothing over. That's a deliberate trade: a blank you can see beats
 a confident wrong answer you can't, and conversations without a link age out
-within weeks. Codex conversations aren't linked yet, so they carry nothing over
-either.
+within weeks.
+
+Codex conversations are linked as well, through its `notify` setting, once the
+first answer comes back. If the project's own Codex configuration already sets
+`notify`, Loadout leaves it alone and says that the conversation won't carry
+anything over.
 
 Resume also says when a conversation looks to be running already: its launch is
 still going, or, for one with no link, its transcript was written in the last
