@@ -41,7 +41,7 @@ namespace Loadout.Core.Teams.Daemon;
 /// <see cref="Webhook"/>, which is where it is decided and where it is tested.
 /// </para>
 /// </remarks>
-public sealed class DashboardServer : IDisposable
+public sealed partial class DashboardServer : IDisposable
 {
     /// <summary>How long a stream waits between looks at the journal.</summary>
     /// <remarks>
@@ -406,6 +406,15 @@ public sealed class DashboardServer : IDisposable
     /// </summary>
     public SignIn? SignIn { get; set; }
 
+    /// <summary>
+    /// The PIN or password set with 'loadout dashboard password set', which
+    /// signs a browser in without a link, or null where there is none.
+    /// </summary>
+    public DashboardPassword? Password { get; set; }
+
+    /// <summary>Told each password sign-in and each wrong attempt, for the daemon's log.</summary>
+    public Action<string>? SignInNoted { get; set; }
+
     /// <summary>The port listened on, once started.</summary>
     public int Port { get; private set; }
 
@@ -575,6 +584,21 @@ public sealed class DashboardServer : IDisposable
 
             _listener.Prefixes.Add(prefix);
 
+            // Answered at localhost as well as 127.0.0.1, and printed as
+            // localhost from now on, so a bookmark and the sign-in cookie
+            // belong to one host. 127.0.0.1 is kept for addresses already
+            // bookmarked. Windows would answer localhost on the 127.0.0.1
+            // prefix alone; the managed listener elsewhere answers only the
+            // hosts it was given.
+            var named = where == "127.0.0.1"
+                ? $"http://localhost:{chosen.ToString(CultureInfo.InvariantCulture)}/"
+                : prefix;
+
+            if (named != prefix)
+            {
+                _listener.Prefixes.Add(named);
+            }
+
             try
             {
                 _listener.Start();
@@ -608,7 +632,7 @@ public sealed class DashboardServer : IDisposable
                     ExitCode.GeneralFailure);
             }
 
-            Address = $"{prefix}?token={Token}";
+            Address = $"{named}?token={Token}";
             Beyond = !IsLoopback(where);
             Port = chosen;
 
@@ -1348,7 +1372,7 @@ public sealed class DashboardServer : IDisposable
 
             // Answering a question or a permission, and nothing else a run
             // can be asked to do.
-            "POST" => run.Verb is "gate" or "gates",
+            "POST" => run.Verb is "gate" or "gates" || path == PasswordPath,
 
             _ => false,
         };
@@ -2013,7 +2037,8 @@ public sealed class DashboardServer : IDisposable
             await WriteAsync(context, 403, "text/plain; charset=utf-8",
                 atLink
                     ? "This sign-in link has been used or has run out. Make another at the machine with: loadout dashboard pair"
-                    : "This sign-in link has been used or has run out. Open the dashboard again with: loadout dashboard --open")
+                    : "This sign-in link has been used or has run out: a link works once, for two minutes. "
+                        + "Use the token address 'loadout daemon' printed under it, or open the dashboard again with: loadout dashboard --open")
                 .ConfigureAwait(false);
 
             return;
@@ -2083,10 +2108,29 @@ public sealed class DashboardServer : IDisposable
             }
         }
 
+        // A sign-in link carries a code. Without one, this is the sign-in
+        // page, where the dashboard password is typed.
         if (path == "/signin")
         {
-            await SignInAsync(context).ConfigureAwait(false);
+            await (request.QueryString["code"] is { Length: > 0 }
+                ? SignInAsync(context)
+                : SignInPageAsync(context, null, 200)).ConfigureAwait(false);
 
+            return;
+        }
+
+        if (path == PasswordPath)
+        {
+            await PasswordSignInAsync(context, ct).ConfigureAwait(false);
+
+            return;
+        }
+
+        // A page opened at the printed address, token and all, is signed in
+        // with the cookie and sent on without the token, so a refresh stays
+        // signed in. Ahead of everything that serves a page.
+        if (Exchanged(context, path))
+        {
             return;
         }
 
@@ -2424,6 +2468,15 @@ public sealed class DashboardServer : IDisposable
 
         if (!Allowed(request))
         {
+            // A page a person opened gets the sign-in page, with the password
+            // form where it is offered and the other ways in.
+            if (request.HttpMethod == "GET" && IsPage(path))
+            {
+                await SignInPageAsync(context, null, 403).ConfigureAwait(false);
+
+                return;
+            }
+
             // Said plainly rather than as a puzzle. Whoever sees this is
             // either a person who copied half an address or a page that had
             // no business asking.

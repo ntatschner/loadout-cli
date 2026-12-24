@@ -399,7 +399,13 @@ public sealed class TeamDaemonCommand : AsyncCommand<TeamDaemonCommand.Settings>
             var port = settings.Port != 0 ? settings.Port : teams?.DashboardPort ?? DashboardServer.DefaultPort;
 
             server.SignIn = SignIn.ForMachine(_paths);
+            server.Password = DashboardPassword.ForMachine(_paths);
             server.LinkAddress = teams?.LinkAddress;
+
+            // Who signed in with the password, and every wrong attempt, so
+            // somebody guessing shows up here. Never what was typed.
+            server.SignInNoted = said => output.WriteLine(
+                $"[dim]{_time.GetUtcNow().ToLocalTime():HH:mm}[/] {Markup.Escape(said)}");
 
             var started = server.Start(
                 port,
@@ -596,6 +602,15 @@ public sealed class TeamDaemonCommand : AsyncCommand<TeamDaemonCommand.Settings>
                 (await _configuration.LoadConfigAsync(token).ConfigureAwait(false)).Value?.Studio);
 
             _address = server.Address;
+
+            // A link that signs a browser in once, first, because it is the
+            // one to click. The token address under it outlasts the link's two
+            // minutes, and now signs the browser in as well.
+            if (!server.Beyond && DashboardServer.SignInLink(server.Address, server.SignIn) is { } signInLink)
+            {
+                output.WriteLine($"[bold]{Markup.Escape(signInLink)}[/]");
+                output.WriteLine("[dim]signs a browser in once, within two minutes; the address below works while this daemon runs[/]");
+            }
 
             foreach (var address in server.Reachable())
             {

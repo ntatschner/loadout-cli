@@ -1,7 +1,8 @@
 <script lang="ts">
   // What a browser the daemon does not know sees: how to open Studio signed
-  // in, and nothing else. There is no box to paste a token into; the
-  // terminal command signs the browser in by itself.
+  // in. There is no box to paste a token into; the terminal command signs
+  // the browser in by itself. Where a dashboard password has been set, the
+  // daemon's own sign-in page takes it, so the form is not repeated here.
   import HaloButton from '../lib/components/HaloButton.svelte';
   import { command } from '../lib/commands';
 
@@ -27,4 +28,5 @@
     <HaloButton label={copied ? 'Copied' : 'Copy'} size="small" onpress={() => void copy()} />
   </div>
   <p class="calm small">It opens Studio in your browser, signed in. Signing in lasts 90 days, or until somebody signs every browser out.</p>
+  <p class="calm small">Set a dashboard password with <code>loadout dashboard password set</code>? <a href="/signin">Sign in with it</a>.</p>
 </main>

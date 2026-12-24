@@ -60,7 +60,8 @@ public sealed class DashboardSignInTests : IAsyncLifetime
     public async Task A_sign_in_link_gives_the_browser_a_cookie_and_sends_it_to_the_page()
     {
         var link = DashboardServer.SignInLink(_server.Address, _signIn);
-        link.Should().StartWith(_root + "/signin?code=");
+        // Printed at localhost, so the cookie and any bookmark belong to one host.
+        link.Should().StartWith($"http://localhost:{_server.Port}/signin?code=");
 
         using var response = await _client.GetAsync(link);
 

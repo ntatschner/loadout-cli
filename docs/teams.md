@@ -1317,7 +1317,44 @@ there is one account of what happened rather than three that can disagree.
   after two minutes. The page swaps the code for a cookie that lasts ninety
   days, renewed each day you use it, so restarting the daemon or updating
   Loadout doesn't sign you out. Nothing that lasts ends up in the browser's
-  history. The address with the token is still printed and still works.
+  history. `loadout daemon` prints the same kind of link when it starts, above
+  the address with the token.
+
+  **The address with the token signs you in too.** Open it and the dashboard
+  gives the browser the same ninety-day cookie, then sends it on to the same
+  page without the token. Refreshing the page keeps you signed in, and the
+  token leaves the address bar and the history at once. A script that sends
+  the token in an `X-Loadout-Token` header is answered as before. Both
+  addresses are printed at `localhost`, so the cookie and any bookmark belong
+  to one host. `127.0.0.1` still answers, for addresses you bookmarked before.
+
+  **A dashboard password signs a browser in without a link.** Set a PIN or a
+  password in a terminal on this machine:
+
+  ```sh
+  loadout dashboard password set      # asks twice, or reads standard input
+  loadout dashboard password status   # how long it is, and any wrong attempts
+  loadout dashboard password unlock   # after too many wrong attempts
+  loadout dashboard password clear
+  ```
+
+  It has to be at least 6 characters or digits. Only a salted hash is kept,
+  beside the sign-in key. A signed-out page offers a form for it at
+  `/signin`, and the right password gives the browser the usual cookie.
+  Setting or clearing it leaves browsers already signed in alone; add
+  `--sign-out-everywhere` to sign them out as well.
+
+  Anything that can reach the port can try the password, so wrong attempts
+  are counted and written down, and a restart does not reset them. From the
+  third wrong attempt in a row, each next one waits twice as long, up to five
+  minutes. The tenth locks password sign-in in that place until somebody runs
+  `loadout dashboard password unlock` here. This machine and the link address
+  keep separate counts, so somebody guessing at one does not lock you out of
+  the other. Anybody who can reach the port can lock it, which is a nuisance
+  and not a way in. The form is only accepted from the dashboard's own page,
+  so a page in another tab can't send it. The daemon's log notes each
+  password sign-in and each wrong attempt, never what was typed.
+
   `loadout dashboard sign-out` replaces the key the cookies are signed with,
   which signs every browser out at once, including in a daemon already running.
 
@@ -2146,6 +2183,14 @@ the phone is yours. Open its link on the phone and the phone stays signed in
 there for ninety days. Until it is used, the link signs in whoever opens it,
 so type it or send it to yourself somewhere private. `loadout dashboard
 sign-out` ends it along with every other sign-in.
+
+The dashboard password works at the link address as well, with two
+conditions. The link address has to be `https`, because at a plain `http`
+address the password would cross the network unencrypted. And the password
+has to be at least 10 long, because there it is the only thing standing
+between a network and the page. Where either is missing, the sign-in page
+there says which one and offers no form. `loadout dashboard password status`
+says whether the password is long enough.
 
 At the link address the phone can do one job: read team runs on the classic
 page and answer what they are waiting on, questions and permissions both.

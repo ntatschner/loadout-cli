@@ -556,6 +556,8 @@ public sealed class TeamDashboardCommand : AsyncCommand<TeamDashboardCommand.Set
         }
 
         server.SignIn = SignIn.ForMachine(_paths);
+        server.Password = DashboardPassword.ForMachine(_paths);
+        server.SignInNoted = said => output.WriteLine($"[dim]{Markup.Escape(said)}[/]");
 
         var started = server.Start(settings.Port, settings.Listen);
 

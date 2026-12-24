@@ -1396,6 +1396,14 @@ public static class Program
             "dashboard web page browser watch runs live team");
         dashboard.AddCommand<DashboardSignOutCommand>("sign-out");
         dashboard.AddCommand<DashboardPairCommand>("pair");
+        dashboard.AddBranch("password", password =>
+        {
+            password.SetDescription("The PIN or password that signs a browser in to the dashboard without a link.");
+            password.AddCommand<DashboardPasswordSetCommand>("set");
+            password.AddCommand<DashboardPasswordClearCommand>("clear");
+            password.AddCommand<DashboardPasswordStatusCommand>("status");
+            password.AddCommand<DashboardPasswordUnlockCommand>("unlock");
+        });
         dashboard.AddCommand<DashboardSignalCommand>("signal");
     }
 
