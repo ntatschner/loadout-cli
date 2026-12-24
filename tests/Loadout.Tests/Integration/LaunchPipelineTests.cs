@@ -1254,6 +1254,8 @@ public sealed class LaunchPipelineTests : IAsyncLifetime
                 "if \"%~1\"==\"--version\" (echo fake codex 9.9.9& exit /b 0)",
                 "if \"%~1\"==\"--help\" (echo resume --sandbox --config& exit /b 0)",
                 "if \"%~1\"==\"resume\" (if exist \"%CODEX_HOME%\\sessions\\2026\\rollout-%~2.jsonl\" (exit /b 0) else (exit /b 7))",
+                "if exist \"%CODEX_HOME%\\auth.json\" findstr replace \"%CODEX_HOME%\\auth.json\" >nul && del \"%CODEX_HOME%\\auth.json\"",
+                "echo refreshed> \"%CODEX_HOME%\\auth.json\"",
                 "mkdir \"%CODEX_HOME%\\sessions\\2026\"",
                 "echo {}> \"%CODEX_HOME%\\sessions\\2026\\rollout-kept.jsonl\"",
                 "echo {}> \"%CODEX_HOME%\\archived_sessions\\rollout-archived.jsonl\"",
@@ -1271,6 +1273,8 @@ public sealed class LaunchPipelineTests : IAsyncLifetime
                 "  --help) echo 'resume --sandbox --config'; exit 0 ;;",
                 "  resume) [ -f \"$CODEX_HOME/sessions/2026/rollout-$2.jsonl\" ] && exit 0; exit 7 ;;",
                 "esac",
+                "grep -qs replace \"$CODEX_HOME/auth.json\" && rm \"$CODEX_HOME/auth.json\"",
+                "echo refreshed > \"$CODEX_HOME/auth.json\"",
                 "mkdir -p \"$CODEX_HOME/sessions/2026\"",
                 "echo '{}' > \"$CODEX_HOME/sessions/2026/rollout-kept.jsonl\"",
                 "echo '{}' > \"$CODEX_HOME/archived_sessions/rollout-archived.jsonl\"",
@@ -1304,6 +1308,51 @@ public sealed class LaunchPipelineTests : IAsyncLifetime
 
         resumed.Succeeded.Should().BeTrue(resumed.Error);
         resumed.Value!.AgentExitCode.Should().Be(0, "the stand-in exits 7 when the conversation is not in its home");
+    }
+
+    private string SignIn(string content)
+    {
+        var path = Path.Combine(Directory.CreateDirectory(Path.Combine(_root, "home", ".codex")).FullName, "auth.json");
+
+        File.WriteAllText(path, content);
+
+        return path;
+    }
+
+    [Fact]
+    public async Task A_sign_in_Codex_refreshes_during_a_launch_is_the_persons_own()
+    {
+        var own = SignIn("first");
+
+        var result = await _launcher.LaunchAsync(new LaunchRequest(ProjectSlug, "codex", Offline: true));
+
+        result.Succeeded.Should().BeTrue(result.Error);
+        File.ReadAllText(own).Trim().Should().Be("refreshed");
+        result.Value!.Warnings.Should().NotContain(w => w.Contains("sign-in"));
+        Directory.EnumerateDirectories(_paths.Paths.Runtime).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_Codex_that_replaces_the_sign_in_instead_of_updating_it_is_reported()
+    {
+        // The stand-in deletes this one and writes a new file, which is what a
+        // Codex that stopped writing in place would do.
+        var own = SignIn("replace");
+
+        var result = await _launcher.LaunchAsync(new LaunchRequest(ProjectSlug, "codex", Offline: true));
+
+        result.Succeeded.Should().BeTrue(result.Error);
+        File.ReadAllText(own).Should().Be("replace");
+        result.Value!.Warnings.Should().ContainSingle(w => w.Contains("could not be kept in step"));
+    }
+
+    [Fact]
+    public async Task A_person_with_no_Codex_sign_in_is_told_how_to_make_one_that_lasts()
+    {
+        var result = await _launcher.LaunchAsync(new LaunchRequest(ProjectSlug, "codex", Offline: true));
+
+        result.Value!.Warnings.Should().ContainSingle(w => w.Contains("codex login"));
+        File.Exists(Path.Combine(_root, "home", ".codex", "auth.json")).Should().BeFalse();
     }
 
     [Fact]
