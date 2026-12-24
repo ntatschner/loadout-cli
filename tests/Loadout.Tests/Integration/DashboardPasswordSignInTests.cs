@@ -4,6 +4,7 @@ using FluentAssertions;
 using Loadout.Core.Teams;
 using Loadout.Core.Teams.Daemon;
 using Loadout.Models.Results;
+using Loadout.Platform.Abstractions;
 using Xunit;
 
 namespace Loadout.Tests.Integration;
@@ -31,6 +32,7 @@ public sealed class DashboardPasswordSignInTests : IAsyncLifetime
     private HttpClient _client = null!;
     private SignIn _signIn = null!;
     private DashboardPassword _password = null!;
+    private Applying _commands = null!;
     private string _root = string.Empty;
 
     public Task InitializeAsync() => StartAsync("https://" + Away);
@@ -164,8 +166,29 @@ public sealed class DashboardPasswordSignInTests : IAsyncLifetime
         _noted.Should().NotContain(said => said.Contains("654321"));
     }
 
+    /// <remarks>
+    /// What a real browser sends. Every page here is served with
+    /// Referrer-Policy: no-referrer, under which Chrome posts a form with
+    /// Origin: null, even to its own page; Sec-Fetch-Site still says
+    /// same-origin, and a page cannot set that header. 0.137.0 refused this,
+    /// so the form never signed a browser in.
+    /// </remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_browser_s_own_form_post_with_a_null_origin_signs_it_in(bool away)
+    {
+        _password.Set(Long);
+
+        using var response = await PostAsync(Long, site: "same-origin", origin: "null", away: away);
+
+        response.StatusCode.Should().Be(HttpStatusCode.SeeOther, await response.Content.ReadAsStringAsync());
+        Cookie(response).Should().NotBeNull();
+    }
+
     [Theory]
     [InlineData("cross-site", null)]
+    [InlineData("cross-site", "null")]
     [InlineData("same-site", null)]
     [InlineData(null, "http://127.0.0.1:3000")]
     [InlineData(null, "null")]
@@ -317,16 +340,114 @@ public sealed class DashboardPasswordSignInTests : IAsyncLifetime
         DashboardServer.Without(query, "token").Should().Be(kept);
     }
 
+    [Fact]
+    public async Task Settings_sets_a_password_by_running_the_command_with_it_on_standard_input_alone()
+    {
+        using var response = await ChangeAsync(new { action = "set", password = Long });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        _commands.Started.Should().ContainSingle().Which.Should().Equal("dashboard", "password", "set", "--json", "--non-interactive");
+        _commands.Written.Should().ContainSingle().Which.Should().Be(Long);
+        (await _password.TryAsync(Long, PasswordPlace.Local, CancellationToken.None)).Verdict.Should().Be(PasswordVerdict.Accepted);
+        _noted.Should().Contain(line => line.Contains("set from Studio", StringComparison.Ordinal));
+        _noted.Should().NotContain(line => line.Contains(Long, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Changing_a_password_from_settings_needs_the_current_one_and_counts_a_wrong_one()
+    {
+        _password.Set(Short);
+
+        using var wrong = await ChangeAsync(new { action = "set", password = Long, current = "not it at all" });
+
+        wrong.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await wrong.Content.ReadAsStringAsync()).Should().Contain("current password is wrong").And.Contain("9 more");
+        _commands.Started.Should().BeEmpty("nothing runs without the current password");
+        _password.Standing().Local.Failures.Should().Be(1, "a wrong current password is a wrong try on this machine");
+
+        using var missing = await ChangeAsync(new { action = "clear" });
+
+        missing.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "leaving the current password out is not a way round it");
+        _commands.Started.Should().BeEmpty();
+
+        _clock.Advance(TimeSpan.FromMinutes(10));
+
+        using var right = await ChangeAsync(new { action = "set", password = Long, current = Short, signOutEverywhere = true });
+
+        right.StatusCode.Should().Be(HttpStatusCode.OK, await right.Content.ReadAsStringAsync());
+        _commands.Started.Should().ContainSingle().Which.Should().Equal(
+            "dashboard", "password", "set", "--json", "--non-interactive", "--sign-out-everywhere");
+        (await _password.TryAsync(Long, PasswordPlace.Local, CancellationToken.None)).Verdict.Should().Be(PasswordVerdict.Accepted);
+    }
+
+    [Fact]
+    public async Task Settings_forgets_the_password_with_the_current_one_and_writes_nothing_to_the_command()
+    {
+        _password.Set(Short);
+
+        using var response = await ChangeAsync(new { action = "clear", current = Short });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        _commands.Started.Should().ContainSingle().Which.Should().Equal("dashboard", "password", "clear", "--json", "--non-interactive");
+        _commands.Written.Should().ContainSingle().Which.Should().BeEmpty();
+        _password.IsSet.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_new_password_too_short_is_refused_before_the_current_one_is_tried()
+    {
+        _password.Set(Short);
+
+        using var response = await ChangeAsync(new { action = "set", password = "12345", current = "wrong but unchecked" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        _commands.Started.Should().BeEmpty();
+        _password.Standing().Local.Failures.Should().Be(0, "a refusal of the new password spends none of the tries");
+    }
+
+    [Fact]
+    public async Task The_password_cannot_be_changed_at_the_link_address_or_from_another_site()
+    {
+        using var away = await ChangeAsync(new { action = "set", password = Long }, away: true);
+        using var crossSite = await ChangeAsync(new { action = "set", password = Long }, site: "cross-site");
+
+        away.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        crossSite.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await crossSite.Content.ReadAsStringAsync()).Should().Contain("only from a browser on the machine");
+        _commands.Started.Should().BeEmpty();
+        _password.IsSet.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_locked_machine_cannot_be_got_round_by_changing_the_password_from_settings()
+    {
+        _password.Set(Short);
+
+        for (var i = 0; i < DashboardPassword.LockAfter; i++)
+        {
+            _clock.Advance(TimeSpan.FromMinutes(10));
+            await _password.TryAsync("wrong", PasswordPlace.Local, CancellationToken.None);
+        }
+
+        using var response = await ChangeAsync(new { action = "set", password = Long, current = Short });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("loadout dashboard password unlock");
+        _commands.Started.Should().BeEmpty();
+    }
+
     private async Task StartAsync(string link)
     {
         _signIn = new SignIn(Path.Combine(_home, "dashboard", "sign-in.key"));
         _password = new DashboardPassword(Path.Combine(_home, "dashboard"), clock: _clock, iterations: 1_000);
+        _commands = new Applying(_password);
         _server = new DashboardServer(new EmptyJournal())
         {
             SignIn = _signIn,
             Password = _password,
             LinkAddress = link,
             SignInNoted = _noted.Add,
+            Jobs = new CommandJobs(_commands, TimeProvider.System),
         };
 
         var started = _server.Start(0);
@@ -399,6 +520,88 @@ public sealed class DashboardPasswordSignInTests : IAsyncLifetime
         }
 
         return _client.SendAsync(request);
+    }
+
+    /// <summary>Sends Settings' change as Studio does: JSON, from its own page, with the token in the header.</summary>
+    private Task<HttpResponseMessage> ChangeAsync(object change, string site = "same-origin", bool away = false)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, _root + DashboardServer.StudioPasswordPath)
+        {
+            Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(change), Encoding.UTF8, "application/json"),
+        };
+
+        request.Headers.Add("X-Loadout-Token", _server.Token);
+        request.Headers.Add("Sec-Fetch-Site", site);
+
+        if (away)
+        {
+            request.Headers.Add("X-Forwarded-Host", Away);
+        }
+
+        return _client.SendAsync(request);
+    }
+
+    /// <summary>
+    /// The command as the daemon runs it, played by a child that does what
+    /// 'dashboard password set' or 'clear' does with what reaches its input.
+    /// </summary>
+    private sealed class Applying(DashboardPassword password) : IStudioCommands
+    {
+        public IReadOnlyList<StudioCommand> Catalogue { get; } = [];
+
+        public List<IReadOnlyList<string>> Started { get; } = [];
+
+        public List<string> Written { get; } = [];
+
+        public Task<OperationResult<IPipedProcess>> StartAsync(IReadOnlyList<string> words, CancellationToken ct)
+        {
+            Started.Add(words);
+
+            return Task.FromResult(OperationResult<IPipedProcess>.Ok(new Child(words, password, Written)));
+        }
+
+        private sealed class Child(IReadOnlyList<string> words, DashboardPassword password, List<string> written) : IPipedProcess
+        {
+            private readonly StringWriter _input = new();
+            private readonly TaskCompletionSource<int> _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            private string _said = string.Empty;
+
+            public int ProcessId => 4343;
+
+            public DateTimeOffset StartedAt { get; } = DateTimeOffset.UtcNow;
+
+            public TextWriter Input => _input;
+
+            public TextReader Output => new StringReader(_said);
+
+            public TextReader Error { get; } = new StringReader(string.Empty);
+
+            public Task<int> Exited => _exited.Task;
+
+            public Task CloseInputAsync()
+            {
+                var given = _input.ToString();
+                written.Add(given);
+
+                if (words[2] == "set")
+                {
+                    password.Set(given);
+                    _said = "{\"set\":true}";
+                }
+                else
+                {
+                    _said = $"{{\"cleared\":{(password.Clear() ? "true" : "false")}}}";
+                }
+
+                _exited.SetResult(0);
+
+                return Task.CompletedTask;
+            }
+
+            public void Kill() => _exited.TrySetResult(-1);
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
     }
 
     private sealed class SettableClock : TimeProvider

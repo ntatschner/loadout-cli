@@ -1329,7 +1329,8 @@ there is one account of what happened rather than three that can disagree.
   to one host. `127.0.0.1` still answers, for addresses you bookmarked before.
 
   **A dashboard password signs a browser in without a link.** Set a PIN or a
-  password in a terminal on this machine:
+  password in Studio, under Settings › Signing in; in the launcher, with **p**
+  on the Team runs screen; or in a terminal on this machine:
 
   ```sh
   loadout dashboard password set      # asks twice, or reads standard input
@@ -1343,6 +1344,14 @@ there is one account of what happened rather than three that can disagree.
   `/signin`, and the right password gives the browser the usual cookie.
   Setting or clearing it leaves browsers already signed in alone; add
   `--sign-out-everywhere` to sign them out as well.
+
+  Studio's form runs the same `loadout dashboard password set` or `clear`,
+  with the password on the command's input, so nothing keeps it. It works
+  only in a browser on this machine. Once a password is set, changing or
+  forgetting it there needs the current one, and a wrong one counts as a
+  wrong attempt. A cookie taken from somewhere else can't swap your password
+  for its own. Unlocking stays in a terminal, because the lockout is there to
+  stop whoever is at the browser.
 
   Anything that can reach the port can try the password, so wrong attempts
   are counted and written down, and a restart does not reset them. From the

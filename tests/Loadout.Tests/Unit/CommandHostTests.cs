@@ -20,8 +20,17 @@ public sealed class CommandHostTests
     {
         var services = new ServiceCollection();
 
-        services.AddSingleton<IEnvironmentProvider>(new FakeEnvironmentProvider(Path.GetTempPath()));
+        var environment = new FakeEnvironmentProvider(Path.GetTempPath());
+
+        services.AddSingleton<IEnvironmentProvider>(environment);
         services.AddSingleton(processes ?? new StubProcessLauncher(string.Empty));
+
+        // For a command that asks for paths; nothing here writes to them.
+        services.AddSingleton<IPlatformPaths>(new Loadout.Platform.Linux.LinuxPaths(
+            environment,
+            new NoOpFilePermissions(),
+            new Loadout.Models.Platform.HostPlatform(
+                Loadout.Models.Platform.HostOperatingSystem.Linux, System.Runtime.InteropServices.Architecture.X64, "test", "TEST")));
 
         var host = new CommandHost(Program.Accessible);
 
@@ -69,6 +78,46 @@ public sealed class CommandHostTests
                 done[i].Output.Trim().Should().Be(Version());
             }
         }
+    }
+
+    /// <remarks>
+    /// Studio's Settings sets the dashboard password by writing it to the
+    /// command's input. Run inside the daemon, that input went nowhere and
+    /// the command read nothing, so the page reported "An empty password was
+    /// given" with the right current password. A dry run, so nothing is set.
+    /// </remarks>
+    [Fact]
+    public async Task What_is_written_to_a_run_s_input_reaches_the_command()
+    {
+        var host = Host();
+
+        await using var run = host.Start(["dashboard", "password", "set", "--dry-run", "--non-interactive"], Path.GetTempPath());
+
+        await run.Input.WriteAsync("tryme-123");
+        await run.CloseInputAsync();
+
+        var output = run.Output.ReadToEndAsync(CancellationToken.None);
+        var error = run.Error.ReadToEndAsync(CancellationToken.None);
+
+        (await run.Exited).Should().Be(0, await error);
+        (await output).Should().Contain("A dashboard password would be set");
+    }
+
+    [Fact]
+    public async Task A_run_whose_input_is_closed_at_once_reads_the_end_of_it()
+    {
+        var host = Host();
+
+        await using var run = host.Start(["dashboard", "password", "set", "--dry-run", "--non-interactive"], Path.GetTempPath());
+
+        await run.CloseInputAsync();
+
+        var error = run.Error.ReadToEndAsync(CancellationToken.None);
+
+        // Ends at once, as every Studio job's command does, rather than
+        // waiting on input nobody will write.
+        (await run.Exited.WaitAsync(TimeSpan.FromSeconds(30))).Should().NotBe(0);
+        (await error).Should().Contain("empty");
     }
 
     [Fact]

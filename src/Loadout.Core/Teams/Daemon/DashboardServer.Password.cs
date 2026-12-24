@@ -99,7 +99,7 @@ public sealed partial class DashboardServer
     {
         if (SignIn is null || Password is null || !Password.IsSet)
         {
-            return "No dashboard password is set. Set one in a terminal on the machine the dashboard runs on with: "
+            return "No dashboard password is set. Set one in Studio's Settings, in a browser on the machine the dashboard runs on, or in a terminal there with: "
                 + "loadout dashboard password set";
         }
 
@@ -122,7 +122,9 @@ public sealed partial class DashboardServer
             return null;
         }
 
-        return Beyond || !From(request) || !Ours(request)
+        // The Host alone: where a post came from is FromOwnPage's to judge,
+        // and a browser's own form arrives with Origin: null.
+        return Beyond || !From(request) || !HostIsOurs(request)
             ? "Password sign-in works only in a browser on the machine the dashboard runs on, at localhost, "
                 + "or at an https link address."
             : null;
@@ -132,12 +134,26 @@ public sealed partial class DashboardServer
     /// Whether a password sign-in was sent by this dashboard's own page, where
     /// the browser says. A page in another tab must not be able to send it.
     /// </summary>
+    /// <remarks>
+    /// A browser's Sec-Fetch-Site of same-origin is enough on its own: a page
+    /// cannot set that header. It has to be, because every page here is
+    /// served with Referrer-Policy: no-referrer, and under that Chrome posts
+    /// a form with Origin: null even to its own page. Origin is judged only
+    /// where Sec-Fetch-Site is missing, as from an older browser.
+    /// </remarks>
     private bool FromOwnPage(HttpListenerRequest request, bool atLink)
     {
-        if (request.Headers["Sec-Fetch-Site"] is { } site
-            && !string.Equals(site, "same-origin", StringComparison.OrdinalIgnoreCase))
+        if (request.Headers["Sec-Fetch-Site"] is { } site)
         {
-            return false;
+            if (!string.Equals(site, "same-origin", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            if (request.Headers["Origin"] is null or "null")
+            {
+                return true;
+            }
         }
 
         if (request.Headers["Origin"] is not { } origin)
@@ -236,7 +252,7 @@ public sealed partial class DashboardServer
 
             default:
                 await SignInPageAsync(context,
-                    "No dashboard password is set. Set one in a terminal on the machine the dashboard runs on with: "
+                    "No dashboard password is set. Set one in Studio's Settings, in a browser on the machine the dashboard runs on, or in a terminal there with: "
                     + "loadout dashboard password set",
                     403).ConfigureAwait(false);
 
@@ -259,6 +275,12 @@ public sealed partial class DashboardServer
             return null;
         }
 
+        return System.Web.HttpUtility.ParseQueryString(await ShortBodyAsync(request, ct).ConfigureAwait(false))[name];
+    }
+
+    /// <summary>A request body, read no further than <see cref="LongestForm"/> characters.</summary>
+    private static async Task<string> ShortBodyAsync(HttpListenerRequest request, CancellationToken ct)
+    {
         var buffer = new char[LongestForm];
         using var reader = new StreamReader(request.InputStream, Encoding.UTF8);
         var read = 0;
@@ -275,8 +297,204 @@ public sealed partial class DashboardServer
             read += got;
         }
 
-        return System.Web.HttpUtility.ParseQueryString(new string(buffer, 0, read))[name];
+        return new string(buffer, 0, read);
     }
+
+    /// <summary>Where Studio's Settings sets or clears the dashboard password.</summary>
+    internal const string StudioPasswordPath = "/api/v1/password";
+
+    /// <summary>What Settings sends to set or clear the password.</summary>
+    /// <param name="Action"><c>set</c> or <c>clear</c>.</param>
+    /// <param name="Password">The new one, for <c>set</c>.</param>
+    /// <param name="Current">The one set now, needed whenever one is.</param>
+    /// <param name="SignOutEverywhere">Whether every browser is signed out as well.</param>
+    private sealed record PasswordChange(string? Action, string? Password, string? Current, bool SignOutEverywhere);
+
+    /// <summary>
+    /// Sets or clears the dashboard password for Studio's Settings, by running
+    /// 'loadout dashboard password set' or 'clear' with the password on its
+    /// standard input, as a terminal piping it would.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Not a command job: a job's words are kept and shown, and its input is
+    /// closed at once. Here the words carry nothing secret and the password
+    /// goes only to the command's input, so nothing keeps it.
+    /// </para>
+    /// <para>
+    /// Only from a browser on this machine, and only with the current
+    /// password whenever one is set, checked and counted as a sign-in on this
+    /// machine is. A cookie taken elsewhere cannot plant a password that
+    /// outlives a sign-out, or clear the one somebody chose. Unlocking stays
+    /// in the terminal, since a lockout is there to stop whoever is at the
+    /// browser.
+    /// </para>
+    /// </remarks>
+    private async Task StudioPasswordAsync(HttpListenerContext context, CancellationToken ct)
+    {
+        var request = context.Request;
+
+        if (request.HttpMethod != "POST")
+        {
+            await RefuseAsync(context, 405, "Changing the dashboard password is a POST.").ConfigureAwait(false);
+
+            return;
+        }
+
+        if (WatchOnly)
+        {
+            await RefuseAsync(context, 403,
+                "This dashboard is only watching, so it cannot change the password. Use 'loadout dashboard password set' in a terminal.")
+                .ConfigureAwait(false);
+
+            return;
+        }
+
+        if (AtLink(request) || Beyond || !From(request) || !HostIsOurs(request) || !FromOwnPage(request, atLink: false))
+        {
+            await RefuseAsync(context, 403,
+                "The dashboard password can be set or cleared only from a browser on the machine the dashboard runs on, "
+                + "at localhost. Use 'loadout dashboard password set' in a terminal there.")
+                .ConfigureAwait(false);
+
+            return;
+        }
+
+        if (Password is null || Jobs is null)
+        {
+            await RefuseAsync(context, 503,
+                "This dashboard cannot change the password itself. Use 'loadout dashboard password set' in a terminal.")
+                .ConfigureAwait(false);
+
+            return;
+        }
+
+        PasswordChange? change;
+
+        try
+        {
+            change = System.Text.Json.JsonSerializer.Deserialize<PasswordChange>(await ShortBodyAsync(request, ct).ConfigureAwait(false), Json);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            change = null;
+        }
+
+        if (change?.Action is not ("set" or "clear"))
+        {
+            await RefuseAsync(context, 400, "Send the action, set or clear, as JSON.").ConfigureAwait(false);
+
+            return;
+        }
+
+        // The new one is checked before the current one, so a password too
+        // short to use does not spend one of the tries.
+        if (change.Action == "set" && DashboardPassword.Problem(change.Password) is { } problem)
+        {
+            await RefuseAsync(context, 400, problem).ConfigureAwait(false);
+
+            return;
+        }
+
+        if (Password.IsSet && await CurrentRefusalAsync(context, change.Current, ct).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        List<string> words = ["dashboard", "password", change.Action, "--json", "--non-interactive"];
+
+        if (change.SignOutEverywhere)
+        {
+            words.Add("--sign-out-everywhere");
+        }
+
+        var started = await Jobs.Commands.StartAsync(words, ct).ConfigureAwait(false);
+
+        if (started.Failed)
+        {
+            await RefuseAsync(context, 500, started.Error ?? "The command did not start.").ConfigureAwait(false);
+
+            return;
+        }
+
+        await using var process = started.Value!;
+
+        if (change.Action == "set")
+        {
+            await process.Input.WriteAsync(change.Password).ConfigureAwait(false);
+        }
+
+        await process.CloseInputAsync().ConfigureAwait(false);
+
+        var output = process.Output.ReadToEndAsync(ct);
+        var error = process.Error.ReadToEndAsync(ct);
+        var exit = await process.Exited.ConfigureAwait(false);
+        var said = (await output.ConfigureAwait(false)).Trim();
+
+        await error.ConfigureAwait(false);
+
+        if (exit == 0)
+        {
+            SignInNoted?.Invoke(change.Action == "set"
+                ? "the dashboard password was set from Studio on this machine"
+                : "the dashboard password was cleared from Studio on this machine");
+        }
+
+        // The command's own JSON: what it did, or its error and exit code.
+        await WriteAsync(context, exit == 0 ? 200 : 400, "application/json; charset=utf-8",
+            said.Length > 0 ? said : "{\"error\":\"The command said nothing.\"}").ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Checks the current password as a sign-in on this machine would, and
+    /// answers the request when it is not accepted. True when it answered.
+    /// </summary>
+    private async Task<bool> CurrentRefusalAsync(HttpListenerContext context, string? current, CancellationToken ct)
+    {
+        var tried = await Password!.TryAsync(current, PasswordPlace.Local, ct).ConfigureAwait(false);
+
+        switch (tried.Verdict)
+        {
+            case PasswordVerdict.Accepted:
+            case PasswordVerdict.NotSet:
+                return false;
+
+            case PasswordVerdict.Wrong:
+                SignInNoted?.Invoke($"a wrong current dashboard password given to change it from Studio ({tried.Failures} in a row)");
+
+                var left = DashboardPassword.LockAfter - tried.Failures;
+
+                await RefuseAsync(context, 401,
+                    "The current password is wrong, so nothing was changed. "
+                    + $"{left.ToString(CultureInfo.InvariantCulture)} more wrong {(left == 1 ? "try locks" : "tries lock")} password sign-in on this machine"
+                    + (tried.Wait > TimeSpan.Zero ? $", and the next one is checked after {Seconds(tried.Wait)}." : "."))
+                    .ConfigureAwait(false);
+
+                return true;
+
+            case PasswordVerdict.Waiting:
+                context.Response.Headers["Retry-After"] = Math.Ceiling(tried.Wait.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+
+                await RefuseAsync(context, 429,
+                    $"Too soon after a wrong password. Try again after {Seconds(tried.Wait)}. That attempt was not checked or counted.")
+                    .ConfigureAwait(false);
+
+                return true;
+
+            default:
+                await RefuseAsync(context, 403,
+                    $"Password sign-in on this machine is locked after {DashboardPassword.LockAfter} wrong attempts, so the password "
+                    + "cannot be changed from here. Unlock it in a terminal with: loadout dashboard password unlock")
+                    .ConfigureAwait(false);
+
+                return true;
+        }
+    }
+
+    /// <summary>A refusal as JSON, the way Studio reads one.</summary>
+    private static Task RefuseAsync(HttpListenerContext context, int status, string error) =>
+        WriteAsync(context, status, "application/json; charset=utf-8",
+            System.Text.Json.JsonSerializer.Serialize(new { error }));
 
     /// <summary>
     /// The sign-in page: the password form where it is offered, why it is not

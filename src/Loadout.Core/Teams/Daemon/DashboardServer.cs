@@ -1381,19 +1381,22 @@ public sealed partial class DashboardServer : IDisposable
     /// <summary>Whether a request names this listener as its host, and as its origin when it gives one.</summary>
     private bool Ours(HttpListenerRequest request)
     {
-        var host = request.Headers["Host"];
-
-        if (host is null
-            || !(string.Equals(host, $"127.0.0.1:{Port.ToString(CultureInfo.InvariantCulture)}", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(host, $"localhost:{Port.ToString(CultureInfo.InvariantCulture)}", StringComparison.OrdinalIgnoreCase)))
+        if (!HostIsOurs(request))
         {
             return false;
         }
 
+        var host = request.Headers["Host"];
         var origin = request.Headers["Origin"];
 
         return origin is null || string.Equals(origin, "http://" + host, StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>Whether the Host a request names is this listener on loopback, whatever its Origin.</summary>
+    private bool HostIsOurs(HttpListenerRequest request) =>
+        request.Headers["Host"] is { } host
+        && (string.Equals(host, $"127.0.0.1:{Port.ToString(CultureInfo.InvariantCulture)}", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(host, $"localhost:{Port.ToString(CultureInfo.InvariantCulture)}", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// A link that signs a browser in to the dashboard at an address, or null
@@ -1607,6 +1610,13 @@ public sealed partial class DashboardServer : IDisposable
         if (path == "/api/v1/sign-out")
         {
             await StudioSignOutAsync(context).ConfigureAwait(false);
+
+            return;
+        }
+
+        if (path == StudioPasswordPath)
+        {
+            await StudioPasswordAsync(context, ct).ConfigureAwait(false);
 
             return;
         }
