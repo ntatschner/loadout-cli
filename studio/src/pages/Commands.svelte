@@ -7,6 +7,7 @@
   import CommandForm from '../lib/components/CommandForm.svelte';
   import { SignedOut, type StudioCommand } from '../lib/api';
   import { router } from '../lib/router.svelte';
+  import { showPicked } from '../lib/showPicked';
   import { studio } from '../lib/state.svelte';
 
   let { rest, onlaunch }: { rest: string[]; onlaunch: () => void } = $props();
@@ -26,6 +27,16 @@
         problem = (error as Error).message;
       }
     });
+  });
+
+  // The chosen command, brought into view in the list once the catalogue is read.
+  let side = $state<HTMLElement | null>(null);
+  const picked = $derived(chosen?.path);
+
+  $effect(() => {
+    if (picked) {
+      showPicked(side);
+    }
   });
 
   // A job's old address, which may be bookmarked, opens it on the Activity page.
@@ -52,8 +63,8 @@
 
 <div class="head"><div><h1>Commands</h1><span class="fact">everything Loadout can do, each with the line it runs</span></div></div>
 
-<div class="memory">
-  <aside class="memside" aria-label="Commands">
+<div class="memory" class:open={!!chosen}>
+  <aside class="memside pinlist" aria-label="Commands" bind:this={side}>
     <label class="find"><span class="ls-sr">Find a command</span><input type="search" name="find" placeholder="Find a command" bind:value={find} autocomplete="off" /></label>
 
     <!-- What has run, from here or anywhere, is on the Activity page. -->

@@ -2,6 +2,8 @@
   // A project's memory in its three stores, each with what it means, and
   // what the agent recorded outside the workspace, which is shown here and
   // never written from here.
+  import { showPicked } from '../showPicked';
+
   interface Props {
     stores: { key: string; label: string; hint?: string; readOnly?: boolean; topics: { name: string; description?: string; facts?: number }[] }[];
     picked?: { store: string; name: string } | null;
@@ -10,9 +12,20 @@
   }
 
   let { stores, picked = null, href, agent = null }: Props = $props();
+
+  // The picked topic, brought into view when it is picked or first listed,
+  // and not when the list is read again after a save.
+  let list = $state<HTMLElement | null>(null);
+  const listed = $derived(picked && stores.some((store) => store.key === picked.store && store.topics.some((topic) => topic.name === picked.name)) ? `${picked.store}/${picked.name}` : null);
+
+  $effect(() => {
+    if (listed) {
+      showPicked(list);
+    }
+  });
 </script>
 
-<nav class="ls-stores" aria-label="Topics">
+<nav class="ls-stores pinlist" aria-label="Topics" bind:this={list}>
   {#each stores as store (store.key)}
     <section aria-labelledby={`st-${store.key}`}>
       <h3 id={`st-${store.key}`}>{store.label}{#if store.readOnly}<span class="ls-tag">read-only here</span>{/if}</h3>

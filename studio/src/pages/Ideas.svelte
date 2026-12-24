@@ -33,6 +33,7 @@
   import { BACKFILL_WORDS, fieldWord, backfillLine, backfillPatience, backfillSummary, markWord, type BackfillOutcome } from '../lib/backfill';
   import { router } from '../lib/router.svelte';
   import { acceptWords, doneWhenLines, doneWhenWords, arrivalIn, gaps, keepUnchanged, LEVEL_DEFAULT, LEVELS, levelChosen, levelSaid, levelWord, needsChoice, nextStop, sendAnswers, stateWord, stopTarget, stopWords, TYPE_AGENT, TYPES, typeSaid, typeWord, type Arrival, type DumpItem, type IdeaLevel, type Question, type Round } from '../lib/ideas';
+  import { showPicked } from '../lib/showPicked';
   import { studio } from '../lib/state.svelte';
   import { ideaHref, listHref, movedSaid, whereSaid } from '../lib/tasks';
   import { toasts } from '../lib/toasts.svelte';
@@ -193,6 +194,17 @@
   const project = $derived(list && list !== '~' ? list : null);
   const where = $derived(project ? ['--project', project] : ['--global']);
   const listed = $derived(ideas?.find((one) => one.id === id && (one.project ?? null) === project) ?? null);
+  // The idea on the workbench, brought into view on the shelf when it is
+  // chosen or first listed, and not each time the shelf is read again.
+  let side = $state<HTMLElement | null>(null);
+  const picked = $derived(listed ? `${project ?? '~'}/${id}` : null);
+
+  $effect(() => {
+    if (picked) {
+      showPicked(side);
+    }
+  });
+
   const word = $derived(listed ? stateWord(listed) : idea ? stateWord({ stage: idea.stage, unanswered: idea.questions.filter((one) => !one.answer).length }) : '');
   const refused = $derived(studio.watchOnly ? studio.watchOnlyReason : undefined);
 
@@ -768,7 +780,7 @@
 
 <div class={['bench', focused ? 'solo' : ''].filter(Boolean).join(' ')}>
   {#if !focused}
-  <nav class="shelf" aria-label="Ideas">
+  <nav class="shelf pinlist" aria-label="Ideas" bind:this={side}>
     <ListToolbar noun="ideas" query={shelf.text} shape={shelf.shape} shown={ideas?.length ?? null} recorded={shelf.recorded} problem={shelf.problem} onchange={(query) => void shelf.ask(query)} />
     <div class="backfill">
       <HaloButton label="Fill in what's missing…" size="small" cmd={lineFor('backfill contract', [...BACKFILL_WORDS, '--dry-run'])} onpress={() => void previewBackfill()} />
