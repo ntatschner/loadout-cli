@@ -109,7 +109,8 @@ public sealed class CommandHost
 
     /// <summary>
     /// Starts a command in this process with its output captured, as a child
-    /// with piped output and its input closed would have run.
+    /// with piped output would have run. Its input is a pipe that ends when
+    /// the caller closes it, and at once for a command handed over by a terminal.
     /// </summary>
     /// <param name="arguments">Everything after <c>loadout</c>.</param>
     /// <param name="directory">The directory it runs in.</param>
@@ -206,6 +207,7 @@ public sealed class CommandHost
     {
         private readonly TextPipe _output = new();
         private readonly TextPipe _error = new();
+        private readonly TextPipe _input = new();
         private readonly CancellationTokenSource _stop = new();
 
         internal InProcessRun(CommandHost host, string[] arguments, string directory, ForwardedTerminal? terminal)
@@ -229,7 +231,16 @@ public sealed class CommandHost
             // and every table wrapped somewhere other than it did before.
             console.Profile.Width = terminal?.Width ?? Redirected;
 
-            var invocation = new Invocation(_output.Writer, _error.Writer, TextReader.Null, directory, toTerminal: terminal is not null);
+            // Its input is a pipe, so what is written to Input reaches the
+            // command: Studio's Settings sets the dashboard password that way.
+            // A command typed in a terminal has nobody writing to it, so its
+            // input ends at once, as it always did.
+            if (terminal is not null)
+            {
+                _input.Close();
+            }
+
+            var invocation = new Invocation(_output.Writer, _error.Writer, _input.Reader, directory, toTerminal: terminal is not null);
 
             Exited = Task.Run(async () =>
             {
@@ -272,7 +283,7 @@ public sealed class CommandHost
 
         public DateTimeOffset StartedAt { get; }
 
-        public TextWriter Input => TextWriter.Null;
+        public TextWriter Input => _input.Writer;
 
         public TextReader Output => _output.Reader;
 
@@ -280,7 +291,12 @@ public sealed class CommandHost
 
         public Task<int> Exited { get; }
 
-        public Task CloseInputAsync() => Task.CompletedTask;
+        public Task CloseInputAsync()
+        {
+            _input.Close();
+
+            return Task.CompletedTask;
+        }
 
         public void Kill()
         {

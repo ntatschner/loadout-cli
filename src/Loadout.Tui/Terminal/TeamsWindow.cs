@@ -49,6 +49,9 @@ internal sealed class TeamsWindow : Window
     private readonly bool _live;
     private readonly Func<RunSummary, bool> _agreed;
     private readonly Func<PendingAsk, string?> _choose;
+
+    /// <summary>Picks which dashboard password command to run, or null for none.</summary>
+    private readonly Func<string?> _password;
     private readonly TimeProvider _time;
     private readonly Func<RunSummary, DateTimeOffset, Liveness?> _liveness;
     private readonly Func<string, IReadOnlyList<RunEvent>?>? _events;
@@ -110,6 +113,10 @@ internal sealed class TeamsWindow : Window
     /// How to read a run's journal for its story, or null to tell none. Called
     /// off the drawing thread.
     /// </param>
+    /// <param name="password">
+    /// Which dashboard password command to run, or null for none. Asks in a
+    /// dialog when not given.
+    /// </param>
     internal TeamsWindow(
         IReadOnlyList<RunSummary> runs,
         Func<CancellationToken, Task<IReadOnlyList<RunSummary>>> read,
@@ -119,7 +126,8 @@ internal sealed class TeamsWindow : Window
         Func<PendingAsk, string?>? choose = null,
         TimeProvider? time = null,
         Func<RunSummary, DateTimeOffset, Liveness?>? liveness = null,
-        Func<string, IReadOnlyList<RunEvent>?>? events = null)
+        Func<string, IReadOnlyList<RunEvent>?>? events = null,
+        Func<string?>? password = null)
     {
         ArgumentNullException.ThrowIfNull(runs);
         ArgumentNullException.ThrowIfNull(read);
@@ -134,6 +142,7 @@ internal sealed class TeamsWindow : Window
         _time = time ?? TimeProvider.System;
         _liveness = liveness ?? ((run, _) => run.Running ? null : new Liveness.Finished());
         _events = events;
+        _password = password ?? ChoosesPassword;
 
         Title = "Team runs";
         BorderStyle = LauncherTheme.Lines;
@@ -192,6 +201,7 @@ internal sealed class TeamsWindow : Window
             ("s", "status"),
             ("a", "answer"),
             ("d", "dashboard"),
+            ("p", "password"),
             ("r", "forget"),
             ("F5", live ? "read now" : "refresh"),
             ("Esc", "close"),
@@ -220,6 +230,12 @@ internal sealed class TeamsWindow : Window
         // slot only has to be one nothing else raises.
         Hand(Key.S, Command.Save, () => Selected() is { } run ? $"team status {run.RunId}" : null);
         Hand(Key.D, Command.Open, () => "dashboard");
+
+        // The dashboard's password, through the same 'loadout dashboard
+        // password' commands a terminal types, run once this screen closes:
+        // setting it asks at the command's own hidden prompt. SaveAs is
+        // chosen, as Save is, for being a slot nothing on a list raises.
+        Hand(Key.P, Command.SaveAs, () => _password());
 
         // The one key here that changes anything. Everything else hands back
         // a command that prints; this one deletes the only copy of what a run
@@ -289,6 +305,29 @@ internal sealed class TeamsWindow : Window
     /// half that holds.
     /// </para>
     /// </remarks>
+    /// <summary>What the password key offers, each the command it runs.</summary>
+    internal static readonly IReadOnlyList<(string Label, string Path)> PasswordChoices =
+    [
+        ("Set or change it (asks at a hidden prompt)", "dashboard password set"),
+        ("Whether one is set, and any lockout", "dashboard password status"),
+        ("Unlock after too many wrong tries", "dashboard password unlock"),
+        ("Forget it", "dashboard password clear"),
+    ];
+
+    /// <summary>Asks which password command to run, or null where none was picked.</summary>
+    private string? ChoosesPassword()
+    {
+        using var dialog = new ChoiceDialog(
+            "Dashboard password",
+            [.. PasswordChoices.Select(choice => choice.Label)],
+            _application,
+            "The PIN or password that signs a browser in to the dashboard at localhost.");
+
+        _application.Run(dialog);
+
+        return dialog.ChosenIndex is int at && at >= 0 && at < PasswordChoices.Count ? PasswordChoices[at].Path : null;
+    }
+
     private string? Forget() =>
         Selected() is { Running: false } run && _agreed(run)
             ? $"team runs remove {run.RunId}"

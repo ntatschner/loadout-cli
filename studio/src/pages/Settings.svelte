@@ -5,6 +5,7 @@
   // in a terminal gets its command and why, never a button.
   import { untrack } from 'svelte';
   import CommandAction from '../lib/components/CommandAction.svelte';
+  import DashboardPasswordForm from '../lib/components/DashboardPasswordForm.svelte';
   import Dialog from '../lib/components/Dialog.svelte';
   import HaloButton from '../lib/components/HaloButton.svelte';
   import HealthList from '../lib/components/HealthList.svelte';
@@ -216,6 +217,7 @@
         <h2 class="ls-zone" id="z-sign">Signing in</h2>
         <p class="lead">This browser is signed in to Studio on port {studio.about?.port ?? '…'}. Signing out signs out every browser on this machine; open Studio again with <code class="ls-cmd">{command.open()}</code>.</p>
         <HaloButton label="Sign out every browser" kind="danger" size="small" cmd={command.signOut()} disabledReason={studio.watchOnly ? `Studio is only watching · ${command.signOut()}` : undefined} onpress={() => (signingOut = true)} />
+        <DashboardPasswordForm />
       </section>
 
       <section class="pblock" aria-labelledby="z-term">
@@ -224,6 +226,7 @@
         <TerminalOnly title="The passphrase for typing at a team's node" command="$ loadout team attach set" why={reasonOf('team attach set')} fact={`Passphrase: ${studio.about?.attachPassphrase ? 'set' : 'not set'}`} />
         <TerminalOnly title="Agree to a tool's tests running on this machine" command="$ loadout tools verify <tool> --agree" why={`It is ${AGREE_REASON}.`} />
         <TerminalOnly title="Store a secret" command="$ loadout secret set" why={reasonOf('secret set')} />
+        <TerminalOnly title="Unlock password sign-in after too many wrong tries" command="$ loadout dashboard password unlock" why={reasonOf('dashboard password unlock')} />
       </section>
 
       <section class="pblock" aria-labelledby="z-about">

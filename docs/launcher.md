@@ -251,7 +251,9 @@ be one.
 
 Nothing is started or stopped from here. **Enter** opens the run's log, **s**
 its status, **d** the dashboard — each by running the command you'd otherwise
-have typed.
+have typed. **p** offers the dashboard password: set or change it, see whether
+one is set and any lockout, unlock it, or forget it. Each runs `loadout
+dashboard password` as typed, and setting it asks at a hidden prompt.
 
 **r** forgets the run the cursor is on, and is the one key here that changes
 anything, so it's the one that asks first: it names the run and defaults to

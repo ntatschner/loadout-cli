@@ -106,6 +106,46 @@ internal sealed class TextPipe
         }
     }
 
+    /// <summary>Up to <paramref name="count"/> characters, waiting for some; zero at the end.</summary>
+    private int Read(char[] into, int index, int count)
+    {
+        if (count == 0)
+        {
+            return 0;
+        }
+
+        while (true)
+        {
+            lock (_buffer)
+            {
+                if (_buffer.Length > 0)
+                {
+                    var taken = Math.Min(count, _buffer.Length);
+
+                    _buffer.CopyTo(0, into, index, taken);
+                    _buffer.Remove(0, taken);
+
+                    return taken;
+                }
+
+                if (_closed)
+                {
+                    return 0;
+                }
+            }
+
+            _written.Wait();
+        }
+    }
+
+    private int Peek()
+    {
+        lock (_buffer)
+        {
+            return _buffer.Length > 0 ? _buffer[0] : -1;
+        }
+    }
+
     private sealed class End(TextPipe pipe) : TextWriter
     {
         public override Encoding Encoding => Encoding.UTF8;
@@ -117,8 +157,30 @@ internal sealed class TextPipe
         public override void Write(char[] buffer, int index, int count) => pipe.Append(new string(buffer, index, count));
     }
 
+    /// <remarks>
+    /// Read by characters as well as by lines. As a command's input it is
+    /// reached through Console.In, which .NET wraps in a synchronised reader
+    /// that answers ReadToEndAsync(CancellationToken) by calling
+    /// Read(char[], int, int), never this reader's own ReadToEndAsync.
+    /// </remarks>
     private sealed class Start(TextPipe pipe) : TextReader
     {
+        public override int Read(char[] buffer, int index, int count)
+        {
+            ArgumentNullException.ThrowIfNull(buffer);
+
+            return pipe.Read(buffer, index, count);
+        }
+
+        public override int Read()
+        {
+            var one = new char[1];
+
+            return pipe.Read(one, 0, 1) == 0 ? -1 : one[0];
+        }
+
+        public override int Peek() => pipe.Peek();
+
         public override string? ReadLine() => pipe.ReadLineAsync(CancellationToken.None).AsTask().GetAwaiter().GetResult();
 
         public override ValueTask<string?> ReadLineAsync(CancellationToken cancellationToken) =>

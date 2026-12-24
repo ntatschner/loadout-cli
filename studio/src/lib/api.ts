@@ -165,6 +165,19 @@ export const signedIn = async () => (await call<{ signedIn: boolean }>('GET', '/
 /** Signs every browser out, this one included: 'loadout dashboard sign-out'. */
 export const signOut = () => call<void>('POST', '/api/v1/sign-out');
 
+/** What Settings sends to set or forget the dashboard password; the daemon runs 'loadout dashboard password set' or 'clear' with it. */
+export interface PasswordChange {
+  action: 'set' | 'clear';
+  /** The new one, for set. Sent only to the command's input, never kept. */
+  password?: string;
+  /** The one set now, needed whenever one is. */
+  current?: string;
+  signOutEverywhere?: boolean;
+}
+
+/** Sets or forgets the dashboard password, from a browser on the machine itself. */
+export const changePassword = (change: PasswordChange) => call<unknown>('POST', '/api/v1/password', change);
+
 /* ---------- Studio's settings ---------- */
 
 export interface Preferences {

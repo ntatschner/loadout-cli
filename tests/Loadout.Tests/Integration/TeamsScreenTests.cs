@@ -2,6 +2,7 @@ using System.Drawing;
 using FluentAssertions;
 using Loadout.Core.Instructions;
 using Loadout.Core.Teams;
+using Loadout.Core.Teams.Daemon;
 using Loadout.Models.Configuration;
 using Loadout.Tui;
 using Loadout.Tui.Terminal;
@@ -233,6 +234,44 @@ public sealed class TeamsScreenTests
         Press(window, key);
 
         window.Chosen.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("dashboard password set")]
+    [InlineData(null)]
+    public void The_password_key_hands_back_the_dashboard_password_command_picked(string? picked)
+    {
+        using IApplication app = Application.Create();
+
+        app.Init(DriverRegistry.Names.ANSI);
+        app.Screen = new Rectangle(0, 0, Width, Height);
+
+        var asked = 0;
+
+        using var window = new TeamsWindow(Runs(), Read(Runs()), live: false, app, password: () =>
+        {
+            asked++;
+
+            return picked;
+        });
+
+        app.Begin(window);
+        app.LayoutAndDraw();
+
+        Press(window, "p");
+
+        asked.Should().Be(1, "the key asks which, once");
+        window.Chosen.Should().Be(picked, "nothing picked is nothing to run");
+    }
+
+    [Fact]
+    public void Every_password_choice_is_a_command_that_exists()
+    {
+        // Run as typed, so a path that is not a command would be reported as
+        // an unknown project rather than as anything wrong.
+        TeamsWindow.PasswordChoices.Select(choice => choice.Path)
+            .Should().OnlyContain(path => StudioCoverage.Reach.ContainsKey(path))
+            .And.HaveCount(4);
     }
 
     [Fact]
@@ -652,6 +691,7 @@ public sealed class TeamsScreenTests
             "d" => Key.D,
             "r" => Key.R,
             "a" => Key.A,
+            "p" => Key.P,
             _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Not a key this screen binds."),
         };
 
