@@ -497,8 +497,9 @@ There are no budgets on this page: budgets belong to team runs.
 Beside that are the sessions running now, then what was launched this week and
 how many tokens each started with, the recent sessions, what launched agents
 reported about themselves when the receiver was running, and a summary of this
-machine. The rail's Spend says what the last 30 days cost, once you've opened
-the page.
+machine. A long prompt or title shows two lines, and **Show all** opens the
+rest in place; the entries on **Activity** do the same. The rail's Spend says
+what the last 30 days cost, once you've opened the page.
 
 ![Spend in Studio: 11.2M tokens billed as input over 30 days and the cache saving 86%, a bar split four ways, then the tokens by project with a folder marked not a project, and the recent sessions.](../images/studio-spend.png)
 
