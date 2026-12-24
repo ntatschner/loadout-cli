@@ -168,6 +168,10 @@
 | `loadout team remedy show\|trust\|requests` | One remedy in full, trusting or untrusting it, and the remediations waiting on you |
 | `loadout dashboard` | Every run at once, live, on a page: the daemon's if one is serving, otherwise a new one here |
 | `loadout dashboard sign-out` | Sign every browser out of the dashboard on this machine, including in a daemon that is already running |
+| `loadout dashboard password set` | Set a PIN or password that signs a browser in without a link: at least 6 characters, and at least 10 to work at an https link address. Read from standard input or a hidden prompt. `--sign-out-everywhere` also signs every browser out |
+| `loadout dashboard password clear` | Forget the dashboard password. `--sign-out-everywhere` also signs every browser out |
+| `loadout dashboard password status` | Whether a password is set, whether it is long enough for the link address, and the wrong attempts and lockout in each place |
+| `loadout dashboard password unlock` | Clear the wrong attempts and lockout, on this machine and at the link address |
 | `loadout dashboard pair` | Sign a phone in at the link address, to read and answer team runs there: prints a link that works once, for two minutes |
 | `loadout dashboard signal <state>` | Not for typing: a Claude Code session Studio started runs it from its own hooks to say it is waiting for you, waiting on background work of its own, asking for approval, or working again |
 | `loadout hook session-start --agent <agent>` | Not for typing: a Claude Code session Loadout launched runs it from its own hook as a conversation starts, so that resuming it later knows what it was launched for |

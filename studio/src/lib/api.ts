@@ -1,7 +1,9 @@
 // The daemon's API, as Studio reads and changes it. Studio signs in with the
-// cookie 'loadout dashboard --open' gives it, so requests carry no
-// token; an address printed with one still works, and the token is then kept
-// in memory only and taken out of the address bar at once.
+// cookie, so requests carry no token. The daemon swaps a printed address's
+// token for the cookie before the page loads, and 'loadout dashboard --open'
+// and the password sign-in give the same cookie. Where a token still reaches
+// the page, as from a dashboard with no sign-in, it is kept in memory only
+// and taken out of the address bar at once.
 import type { ListShape } from './lists';
 import type { SessionStatus } from './status';
 import type { AboutLoadout } from './types';
