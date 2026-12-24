@@ -142,13 +142,18 @@ public sealed record AgentLaunchContext(
 /// have to outlive it, or null for none. Named here and made by the launcher,
 /// because an invocation is built for a dry run too and that changes nothing.
 /// </param>
+/// <param name="SharedFiles">
+/// Files of the person's own the agent has to find, and update in place, inside
+/// the launch's runtime directory, or null for none. Made by the launcher too.
+/// </param>
 public sealed record AgentInvocation(
     string Executable,
     IReadOnlyList<string> Arguments,
     IReadOnlyDictionary<string, string> Environment,
     IReadOnlyList<string>? Warnings = null,
     IReadOnlyList<string>? RemoveEnvironmentPrefixes = null,
-    IReadOnlyList<KeptDirectory>? KeptDirectories = null);
+    IReadOnlyList<KeptDirectory>? KeptDirectories = null,
+    IReadOnlyList<SharedFile>? SharedFiles = null);
 
 /// <summary>
 /// A directory an agent writes for one launch that is kept somewhere lasting.
@@ -156,6 +161,16 @@ public sealed record AgentInvocation(
 /// <param name="Path">Where the agent will look, inside the runtime directory.</param>
 /// <param name="UnderHome">Where it is really kept, relative to the person's home directory.</param>
 public sealed record KeptDirectory(string Path, string UnderHome);
+
+/// <summary>
+/// A file of the person's own that an agent also reads and writes at a path
+/// inside the runtime directory.
+/// </summary>
+/// <param name="Path">Where the agent will look, inside the runtime directory.</param>
+/// <param name="UnderHome">The file itself, relative to the person's home directory.</param>
+/// <param name="WhenMissing">What to say when there is no such file to share.</param>
+/// <param name="WhenUnshared">What to say when the two could not be made one file, or stopped being one.</param>
+public sealed record SharedFile(string Path, string UnderHome, string WhenMissing, string WhenUnshared);
 
 /// <summary>
 /// Adapts one coding agent to the launcher (spec section 30).

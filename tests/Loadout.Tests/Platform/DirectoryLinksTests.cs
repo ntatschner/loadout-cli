@@ -49,6 +49,40 @@ public sealed class DirectoryLinksTests : IDisposable
     }
 
     [Fact]
+    public void A_file_written_through_either_path_is_read_through_both_and_outlives_the_link()
+    {
+        var target = Path.Combine(_target, "auth.json");
+        var link = Path.Combine(_holder, "auth.json");
+
+        File.WriteAllText(target, "first, and longer");
+        _links.CreateForFile(link, target);
+
+        File.ReadAllText(link).Should().Be("first, and longer");
+
+        File.WriteAllText(link, "second");
+        File.ReadAllText(target).Should().Be("second");
+
+        DirectoryTree.Delete(_holder);
+
+        File.ReadAllText(target).Should().Be("second");
+    }
+
+    [Fact]
+    public void A_file_already_there_is_refused_and_left_alone()
+    {
+        var target = Path.Combine(_target, "auth.json");
+        var link = Path.Combine(_holder, "auth.json");
+
+        File.WriteAllText(target, "theirs");
+        File.WriteAllText(link, "mine");
+
+        var create = () => _links.CreateForFile(link, target);
+
+        create.Should().Throw<IOException>();
+        File.ReadAllText(link).Should().Be("mine");
+    }
+
+    [Fact]
     public void A_directory_already_there_is_refused_and_left_alone()
     {
         var link = Directory.CreateDirectory(Path.Combine(_holder, "sessions")).FullName;

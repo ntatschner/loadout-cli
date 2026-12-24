@@ -9,14 +9,15 @@ using Microsoft.Win32.SafeHandles;
 namespace Loadout.Platform.Windows;
 
 /// <summary>
-/// Directory links as junctions.
+/// Directory links as junctions, and file links as hard links.
 /// </summary>
 /// <remarks>
 /// Not symbolic links, which are what the runtime offers: Windows lets an
 /// ordinary account make one only with Developer Mode on, so a launch would
 /// work on a developer's machine and quietly not on anybody else's. A junction
 /// needs no privilege. It leads only to a local directory, which a home is
-/// nearly always.
+/// nearly always. A hard link needs no privilege either, but both of its paths
+/// have to be on one volume.
 /// </remarks>
 [SupportedOSPlatform("windows")]
 public sealed partial class WindowsDirectoryLinks : IDirectoryLinks
@@ -64,6 +65,17 @@ public sealed partial class WindowsDirectoryLinks : IDirectoryLinks
         }
     }
 
+    /// <inheritdoc />
+    public void CreateForFile(string link, string target)
+    {
+        if (!CreateHardLink(link, Path.GetFullPath(target), 0))
+        {
+            var error = Marshal.GetLastPInvokeError();
+
+            throw new IOException($"{link} could not be linked to {target}: {new Win32Exception(error).Message}");
+        }
+    }
+
     /// <summary>
     /// A REPARSE_DATA_BUFFER for a mount point: an eight-byte header, four
     /// offsets and lengths, then the path twice, each ended with a null.
@@ -89,6 +101,10 @@ public sealed partial class WindowsDirectoryLinks : IDirectoryLinks
     [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     private static partial SafeFileHandle CreateFile(
         string name, uint access, uint share, nint security, uint disposition, uint flags, nint template);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "CreateHardLinkW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CreateHardLink(string link, string target, nint security);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

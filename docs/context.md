@@ -69,6 +69,14 @@ the session ends, except its conversations: `sessions` and `archived_sessions` i
 it are links to the ones in `~/.codex`, so they're kept and can be resumed. No
 agent ever writes to the workspace clone.
 
+Your Codex sign-in is shared the same way. `auth.json` in that home is a link to
+`~/.codex/auth.json`, never a copy, so a sign-in Codex refreshes during a session
+is refreshed for you everywhere. If there's no such file, Loadout says so: run
+`codex login` once outside Loadout. A sign-in kept in the system keychain can't
+be shared, because Codex files it under the home it was made in. On Windows your
+home folder and Loadout's data have to be on the same drive. The rest of
+`~/.codex`, such as `config.toml`, isn't carried in.
+
 Secret references resolve through the platform keystore during preflight and
 reach the child process only. The reference is what gets committed. The value
 never is, and it never reaches a log or a diagnostic report.

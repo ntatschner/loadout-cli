@@ -61,11 +61,35 @@ public sealed class CodexConversationTests : IDisposable
     }
 
     [Fact]
+    public async Task The_persons_sign_in_is_shared_and_not_copied()
+    {
+        var invocation = await BuildAsync();
+        var home = invocation.Environment["CODEX_HOME"];
+
+        var shared = invocation.SharedFiles.Should().ContainSingle().Subject;
+
+        shared.Path.Should().Be(Path.Combine(home, "auth.json"));
+        shared.UnderHome.Should().Be(Path.Combine(".codex", "auth.json"));
+        File.Exists(shared.Path).Should().BeFalse("building an invocation makes no link, since a dry run builds one too");
+    }
+
+    [Fact]
+    public async Task A_sign_in_the_projects_own_Codex_files_bring_is_left_as_it_is()
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(_root, "workspace", "projects", "demo", "agents", "codex"));
+
+        await File.WriteAllTextAsync(Path.Combine(directory.FullName, "auth.json"), "{}");
+
+        (await BuildAsync()).SharedFiles.Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_launch_on_Codexs_own_home_has_nothing_to_keep_and_leaves_its_notify_alone()
     {
         var invocation = await BuildAsync(workspace: false);
 
         invocation.KeptDirectories.Should().BeNull();
+        invocation.SharedFiles.Should().BeNull();
         invocation.Arguments.Should().Equal("resume", "abc");
     }
 
