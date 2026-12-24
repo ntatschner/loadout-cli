@@ -14,7 +14,13 @@ namespace Loadout.Agents.Codex;
 /// workspace repository permanently dirty and put transient state on a path to
 /// being committed, which spec section 12 rules out. The durable material is
 /// copied in; anything Codex writes back stays in the runtime directory and is
-/// discarded with it.
+/// discarded with it, except its conversations.
+/// </para>
+/// <para>
+/// Those are linked to <c>~/.codex</c>, where Codex keeps them when nobody
+/// launches it. Left in the runtime directory they were deleted as the session
+/// ended, and an earlier one could not be resumed either, because Codex looks
+/// for it in the home it was given.
 /// </para>
 /// <para>
 /// CODEX_HOME is set on the child process only, so the launcher's own
@@ -27,6 +33,13 @@ public sealed class CodexAdapter : AgentAdapterBase
 
     /// <summary>Codex reads project instructions from this file inside its home.</summary>
     private const string InstructionsFileName = "AGENTS.md";
+
+    /// <summary>
+    /// Where Codex writes conversations inside its home, and where it moves
+    /// one that is archived. Both, because archiving moves the file: linking
+    /// only the first would have <c>/archive</c> delete it with the launch.
+    /// </summary>
+    private static readonly string[] ConversationDirectories = ["sessions", "archived_sessions"];
 
     public CodexAdapter(
         IExecutableResolver resolver,
@@ -109,6 +122,7 @@ public sealed class CodexAdapter : AgentAdapterBase
         AddSecurityProfile(context, descriptor, arguments, warnings);
         AddModel(context, descriptor, arguments, warnings);
         AddReading(context, arguments, warnings);
+        AddLink(context, homeResult, arguments, warnings);
         ReportProjectSkills(context, warnings);
 
         arguments.AddRange(context.PassthroughArguments);
@@ -116,8 +130,93 @@ public sealed class CodexAdapter : AgentAdapterBase
         AddOpeningPrompt(context, descriptor, OpeningPrompt, arguments, warnings);
 
         return OperationResult<AgentInvocation>.Ok(
-            new AgentInvocation(descriptor.ExecutablePath, arguments, environment, warnings));
+            new AgentInvocation(
+                descriptor.ExecutablePath,
+                arguments,
+                environment,
+                warnings,
+                KeptDirectories: homeResult is null
+                    ? null
+                    : [.. ConversationDirectories.Select(name => new KeptDirectory(
+                        Path.Combine(homeResult, name), Path.Combine(".codex", name)))]));
     }
+
+    /// <summary>
+    /// Has Codex report the conversation it is having, so it is filed under
+    /// this launch and resuming it carries the task over.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Through <c>notify</c>, which Codex runs as each turn ends with the
+    /// conversation's id in the JSON it passes as the last argument. Codex's
+    /// session-start hooks would say it sooner, but it runs one only once a
+    /// person has trusted it, and the home is new every launch, so it would
+    /// ask every time. The cost is that a conversation closed before its first
+    /// answer is not linked, and there is nothing in one to resume.
+    /// </para>
+    /// <para>
+    /// Only in a home this launch made, and only where the project's own Codex
+    /// configuration has no <c>notify</c>: Codex takes one, and theirs was
+    /// asked for.
+    /// </para>
+    /// </remarks>
+    private static void AddLink(
+        AgentLaunchContext context,
+        string? home,
+        List<string> arguments,
+        List<string> warnings)
+    {
+        if (!context.LinksSession || context.Headless is not null || home is null)
+        {
+            return;
+        }
+
+        if (HasNotify(Path.Combine(home, "config.toml")))
+        {
+            warnings.Add(
+                "The project's Codex configuration sets notify, which Loadout uses to file a conversation "
+                + "under its launch, so resuming this one later carries nothing over.");
+
+            return;
+        }
+
+        var (command, prefix) = Core.Agents.LauncherInvocation.Parts() ?? ("loadout", []);
+
+        arguments.Add("-c");
+        arguments.Add("notify=" + TomlArray([command, .. prefix, "hook", "session-start", "--agent", "codex"]));
+    }
+
+    private static bool HasNotify(string configuration)
+    {
+        try
+        {
+            // The top level only, which ends at the first table: a notify key
+            // inside one is some other setting.
+            return File.Exists(configuration)
+                && File.ReadLines(configuration)
+                    .Select(line => line.TrimStart())
+                    .TakeWhile(line => !line.StartsWith('['))
+                    .Any(line => line.Split('=', 2) is [var key, _] && key.Trim().Trim('"', '\'') == "notify");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// An array of strings as TOML.
+    /// </summary>
+    /// <remarks>
+    /// Single-quoted where that can hold the text. On Windows Codex is usually
+    /// <c>codex.cmd</c>, and double quotes inside an argument do not survive
+    /// the command interpreter reliably. A single-quoted string also takes a
+    /// Windows path as it is, with no escaping.
+    /// </remarks>
+    internal static string TomlArray(IEnumerable<string> values) =>
+        "[" + string.Join(",", values.Select(value => value.Contains('\'')
+            ? "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""
+            : "'" + value + "'")) + "]";
 
     /// <summary>
     /// Switches off what Codex offers for an accessibility profile, and says
@@ -363,7 +462,7 @@ public sealed class CodexAdapter : AgentAdapterBase
     /// </summary>
     private static void CopyDurableFiles(string source, string destination)
     {
-        string[] excludedDirectories = ["sessions", "history", "logs", "cache", ".git"];
+        string[] excludedDirectories = [.. ConversationDirectories, "history", "logs", "cache", ".git"];
 
         foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
         {

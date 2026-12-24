@@ -322,8 +322,9 @@ no task or the main checkout there means that.
 
 Only a conversation whose launch is on record carries anything over. Loadout
 files each Claude Code conversation it launches under that launch as it starts,
-and older conversations, ones you started outside Loadout, and Codex ones say
-**nothing carried over** rather than having a guess made for them. A guess is
+and each Codex one when its first answer comes back. Older conversations, and
+ones you started outside Loadout, say **nothing carried over** rather than
+having a guess made for them. A guess is
 what resume used to do, and when two sessions overlapped it gave one the
 other's task.
 

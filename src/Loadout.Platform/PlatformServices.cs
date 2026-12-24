@@ -52,6 +52,8 @@ public static class PlatformServices
         services.AddSingleton<IPlatformPaths>(paths);
         services.AddSingleton<IPathSemantics>(new PathSemantics());
         services.AddSingleton<IShellProvider>(shell);
+        services.AddSingleton<IDirectoryLinks>(
+            OperatingSystem.IsWindows() ? new WindowsDirectoryLinks() : new Unix.UnixDirectoryLinks());
         services.AddSingleton<ITerminalProvider>(terminals);
         services.AddSingleton<IClipboardProvider>(clipboard);
         services.AddSingleton<IApplicationLauncher>(opener);

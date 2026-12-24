@@ -64,8 +64,10 @@ launch would just teach you to ignore the warning that matters.
 Only the launching agent's instructions go in, so a Claude session is never
 handed Codex's notes. The adapters differ only in delivery: Claude gets the file
 as a system prompt, Codex gets an ephemeral `CODEX_HOME` seeded from the
-workspace with the compiled context as its `AGENTS.md`. No agent ever writes to
-the workspace clone.
+workspace with the compiled context as its `AGENTS.md`. That home is deleted when
+the session ends, except its conversations: `sessions` and `archived_sessions` in
+it are links to the ones in `~/.codex`, so they're kept and can be resumed. No
+agent ever writes to the workspace clone.
 
 Secret references resolve through the platform keystore during preflight and
 reach the child process only. The reference is what gets committed. The value

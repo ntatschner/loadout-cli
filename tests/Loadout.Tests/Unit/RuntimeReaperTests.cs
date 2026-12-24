@@ -110,6 +110,28 @@ public sealed class RuntimeReaperTests : IDisposable
     }
 
     [Fact]
+    public async Task A_killed_sessions_link_to_its_conversations_goes_and_the_conversations_stay()
+    {
+        var stale = Leftover("20260823-210843-7852b1ea", _clock.GetUtcNow().AddDays(-16));
+        var kept = Directory.CreateDirectory(Path.Combine(_root, "home", ".codex", "sessions")).FullName;
+        var home = Directory.CreateDirectory(Path.Combine(stale, "codex-home")).FullName;
+
+        File.WriteAllText(Path.Combine(kept, "rollout.jsonl"), "said");
+
+        Loadout.Platform.Abstractions.IDirectoryLinks links = OperatingSystem.IsWindows()
+            ? new Loadout.Platform.Windows.WindowsDirectoryLinks()
+            : new Loadout.Platform.Unix.UnixDirectoryLinks();
+
+        links.Create(Path.Combine(home, "sessions"), kept);
+        Directory.SetLastWriteTimeUtc(stale, _clock.GetUtcNow().AddDays(-16).UtcDateTime);
+
+        (await Reaper().ReapAsync()).Value.Should().Be(1);
+
+        Directory.Exists(stale).Should().BeFalse();
+        File.ReadAllText(Path.Combine(kept, "rollout.jsonl")).Should().Be("said");
+    }
+
+    [Fact]
     public async Task Todays_directory_is_left_alone()
     {
         // The launch that is running now created one of these seconds ago, and

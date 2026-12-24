@@ -36,7 +36,8 @@ public static partial class SessionLinks
     public static bool IsAgentSession(string? id) => id is not null && AgentSession().IsMatch(id);
 
     /// <summary>
-    /// The <c>session_id</c> in a hook's input, or null for none or none readable.
+    /// The conversation's id in a hook's input, or null for none or none readable:
+    /// <c>session_id</c>, or <c>thread-id</c> as Codex's notify spells it.
     /// </summary>
     /// <remarks>
     /// The id alone, and nothing else in the input is kept: an agent's hook
@@ -78,12 +79,25 @@ public static partial class SessionLinks
             read += got;
         }
 
+        return ReadHookInput(buffer.AsMemory(0, read));
+    }
+
+    /// <summary>
+    /// The same, from input an agent passed as an argument.
+    /// </summary>
+    /// <remarks>
+    /// Not held to <see cref="MaximumInput"/>. Codex passes every message of
+    /// the conversation so far, so a long one is resumed with more than that,
+    /// and the operating system already limits what an argument can hold.
+    /// </remarks>
+    public static (string? SessionId, string? TranscriptPath) ReadHookInput(ReadOnlyMemory<char> input)
+    {
         try
         {
-            using var document = JsonDocument.Parse(buffer.AsMemory(0, read));
+            using var document = JsonDocument.Parse(input);
 
             return document.RootElement.ValueKind == JsonValueKind.Object
-                ? (Text(document.RootElement, "session_id"), Text(document.RootElement, "transcript_path"))
+                ? (Text(document.RootElement, "session_id") ?? Text(document.RootElement, "thread-id"), Text(document.RootElement, "transcript_path"))
                 : (null, null);
         }
         catch (JsonException)

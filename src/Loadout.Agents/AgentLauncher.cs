@@ -275,6 +275,13 @@ public sealed class AgentLauncher : IAgentLauncher
     /// </summary>
     private readonly Core.Sessions.IHeadlessTranscripts? _transcripts;
 
+    /// <summary>
+    /// Links what an agent writes in its runtime directory to where it is
+    /// kept. Optional so a launcher built without one still launches; it says
+    /// what will be lost.
+    /// </summary>
+    private readonly IDirectoryLinks? _links;
+
     public AgentLauncher(
         IProjectService projects,
         IWorkspaceManager workspace,
@@ -297,9 +304,11 @@ public sealed class AgentLauncher : IAgentLauncher
         Core.Sessions.IRuntimeReaper? reaper = null,
         Core.Tasks.ITaskService? tasks = null,
         Core.Sessions.IHeadlessTranscripts? transcripts = null,
-        IEnvironmentProvider? environment = null)
+        IEnvironmentProvider? environment = null,
+        IDirectoryLinks? links = null)
     {
         _environment = environment;
+        _links = links;
         _tasks = tasks;
         _transcripts = transcripts;
         _reaper = reaper;
@@ -357,6 +366,7 @@ public sealed class AgentLauncher : IAgentLauncher
             }
 
             RestoreTranscript(launch, request);
+            KeepDirectories(launch, warnings);
             TrustWorkspace(launch, warnings);
 
             var startedAt = DateTimeOffset.UtcNow;
@@ -468,6 +478,7 @@ public sealed class AgentLauncher : IAgentLauncher
         }
 
         RestoreTranscript(launch, request);
+        KeepDirectories(launch, warnings);
 
         var launchId = await RecordStartAsync(launch, request, warnings, ct).ConfigureAwait(false);
 
@@ -539,6 +550,47 @@ public sealed class AgentLauncher : IAgentLauncher
         if (request.ResumeSessionId is { Length: > 0 } resuming)
         {
             _transcripts?.Restore(launch.Adapter.Name, resuming);
+        }
+    }
+
+    /// <summary>
+    /// Links the directories an agent will write in its runtime directory to
+    /// where they are kept, so its conversations outlive the launch.
+    /// </summary>
+    /// <remarks>
+    /// Before the agent starts, and a link rather than a copy afterwards: a
+    /// launcher that is killed never reaches afterwards, and a conversation
+    /// being resumed has to be there for the agent to find. A failure is said
+    /// rather than refused, since the session itself still works, and what is
+    /// lost is exactly what nobody would notice until they went to resume it.
+    /// </remarks>
+    private void KeepDirectories(Prepared launch, List<string> warnings)
+    {
+        foreach (var kept in launch.Invocation.KeptDirectories ?? [])
+        {
+            var reason = "this launcher cannot link directories here";
+
+            if (_links is not null && _environment is { HomeDirectory.Length: > 0 })
+            {
+                try
+                {
+                    var target = Path.Combine(_environment.HomeDirectory, kept.UnderHome);
+
+                    Directory.CreateDirectory(target);
+                    _links.Create(kept.Path, target);
+
+                    continue;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    reason = ex.Message;
+                }
+            }
+
+            warnings.Add(
+                $"{launch.Adapter.DisplayName}'s {Path.GetFileName(kept.Path)} could not be kept in "
+                + $"~/{kept.UnderHome.Replace('\\', '/')}, so what this session writes there is deleted when it ends "
+                + $"and cannot be resumed: {reason}");
         }
     }
 
@@ -1917,7 +1969,7 @@ public sealed class AgentLauncher : IAgentLauncher
         {
             if (Directory.Exists(runtimeDirectory))
             {
-                Directory.Delete(runtimeDirectory, recursive: true);
+                Loadout.Platform.Common.DirectoryTree.Delete(runtimeDirectory);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

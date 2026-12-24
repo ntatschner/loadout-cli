@@ -126,7 +126,7 @@ public sealed class SessionLinkTests : IDisposable
     {
         var (command, console) = Hook(LaunchId, $$"""{"session_id":"{{SessionId}}","source":"startup","transcript_path":"/x"}""");
 
-        var exit = await command.ExecuteAsync(null!, new GlobalSettings { Agent = "claude" }, CancellationToken.None);
+        var exit = await command.ExecuteAsync(null!, new HookSessionStartCommand.Settings { Agent = "claude" }, CancellationToken.None);
 
         exit.Should().Be(0);
 
@@ -146,7 +146,7 @@ public sealed class SessionLinkTests : IDisposable
     {
         var (command, console) = Hook(launch, $$"""{"session_id":"{{SessionId}}"}""");
 
-        var exit = await command.ExecuteAsync(null!, new GlobalSettings { Agent = agent }, CancellationToken.None);
+        var exit = await command.ExecuteAsync(null!, new HookSessionStartCommand.Settings { Agent = agent }, CancellationToken.None);
 
         exit.Should().Be(0);
         console.Output.Should().BeEmpty();
@@ -161,9 +161,42 @@ public sealed class SessionLinkTests : IDisposable
     {
         var (command, _) = Hook(LaunchId, input);
 
-        (await command.ExecuteAsync(null!, new GlobalSettings { Agent = "claude" }, CancellationToken.None)).Should().Be(0);
+        (await command.ExecuteAsync(null!, new HookSessionStartCommand.Settings { Agent = "claude" }, CancellationToken.None)).Should().Be(0);
 
         File.Exists(_ledger.Path).Should().BeFalse();
+    }
+
+    private const string CodexTurn =
+        $$"""{"type":"agent-turn-complete","thread-id":"{{SessionId}}","turn-id":"t","input-messages":["MESSAGES"]}""";
+
+    private static Task<int> RunAsync(HookSessionStartCommand command, string payload) => command.ExecuteAsync(
+        null!, new HookSessionStartCommand.Settings { Agent = "codex", Payload = payload }, CancellationToken.None);
+
+    [Fact]
+    public async Task Codex_hands_the_conversation_over_as_an_argument_and_a_long_one_is_still_filed()
+    {
+        // Nothing on standard input, which is what notify gives it.
+        var (command, console) = Hook(LaunchId, string.Empty);
+
+        (await RunAsync(command, CodexTurn.Replace("MESSAGES", new string('x', SessionLinks.MaximumInput * 2)))).Should().Be(0);
+
+        console.Output.Should().BeEmpty();
+        (await _ledger.ReadLinksAsync()).Value!.Should().ContainSingle()
+            .Which.Should().BeEquivalentTo(new { SessionId, Agent = "codex", LaunchId });
+    }
+
+    [Fact]
+    public async Task Codex_saying_so_every_turn_files_the_conversation_once_per_move()
+    {
+        const string Later = "fedcba0987654321fedcba0987654321";
+
+        // Two turns, then resumed under a later launch, then back.
+        foreach (var launch in new[] { LaunchId, LaunchId, Later, Later, LaunchId })
+        {
+            await RunAsync(Hook(launch, string.Empty).Command, CodexTurn);
+        }
+
+        (await _ledger.ReadLinksAsync()).Value!.Select(link => link.LaunchId).Should().Equal(LaunchId, Later, LaunchId);
     }
 
     // Claude's settings
