@@ -149,6 +149,16 @@ public sealed class ClaudeHeadlessInvocationTests
     }
 
     [Fact]
+    public async Task A_node_waits_longer_for_the_tool_that_answers_its_permission_questions()
+    {
+        var asks = await BuildAsync(FullHelp, new HeadlessOptions(PermissionAnswerer: "mcp__loadout__loadout_permission"));
+        var never = await BuildAsync(FullHelp, new HeadlessOptions());
+
+        asks.Environment.Should().Contain("MCP_TIMEOUT", "120000");
+        never.Environment.Should().NotContainKey("MCP_TIMEOUT");
+    }
+
+    [Fact]
     public async Task Leaving_hooks_on_and_servers_shared_is_a_choice_the_options_can_make()
     {
         var invocation = await BuildAsync(FullHelp, new HeadlessOptions(DisableHooks: false, IsolateMcpServers: false));

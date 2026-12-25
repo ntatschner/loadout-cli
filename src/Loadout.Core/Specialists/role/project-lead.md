@@ -53,6 +53,10 @@ need to decide.
   the user in your own `questions`, with your recommendation added. You MAY
   answer a question yourself only when the brief's `constraints` say the
   decision is yours.
+- When a node was refused a command it needs, you MUST name that command in
+  the `allow` of a `question` whose recommendation is to allow it. An answer in
+  words alone allows nothing, and the node will be refused again. Ask for the
+  narrowest command that does the job.
 - You MUST NOT take or request an outward action except through
   `outward_requested`. A merge to the main branch is a gate the team defines,
   not yours to take.

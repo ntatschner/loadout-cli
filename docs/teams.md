@@ -223,6 +223,27 @@ answered "don't ask again", so it is listed with the run's other grants and
 
 Studio's run sheet has the same box, one command per line.
 
+### Commands the lead may turn on
+
+You often can't say beforehand what a run will need. `allow_on_request` names
+commands that aren't on from the start, but that the lead may turn on when a
+node needs one:
+
+```yaml
+rules:
+  allow_on_request: [npm install, npx playwright install]
+```
+
+The lead is told the list. When a node is refused one of these, the lead asks,
+naming the command, and an autonomous run grants it and carries on. The grant is
+listed with the run's others, so `team grants revoke` takes it back.
+
+If the lead asks for anything that isn't covered, an autonomous run stops at
+the question and waits for you. `npm install` covers `npm install left-pad`, but not
+`npm installer`. In a supervised run the question comes to you, with the
+command written out, and saying yes grants it. The three limits above hold here
+as well.
+
 A tool can be allowed the same way, by its name as the agent gives it:
 `--allow WebFetch`, or `--allow "WebFetch(https://learn.microsoft.com/*)"` for
 one site. Two kinds are refused: `Agent` and `Task`, because a node never starts
@@ -247,15 +268,13 @@ role in the run. On the command line they are `--answer always` and
 
 ## What a run may spend
 
-Three currencies, all optional, all in the team file:
+Two currencies, both optional, both in the team file:
 
 ```yaml
 rules:
   budget:
     usd: 25
     turns_per_node: 40
-    wall_clock: 4h
-  stop_when: [goal_met, budget_spent, no_progress_2_rounds]
 ```
 
 Money is per run; turns are per node session. A cap stops the run *after* the
@@ -267,8 +286,8 @@ before it starts.
 **No cap.** `usd: none` means the run has no money cap, on purpose. It is
 different from leaving `usd` out, which means the team says nothing and the run
 needs a budget or `--rounds` from somewhere else. A run with no cap still stops
-on its wall clock, its turns per node, two rounds without progress, a lead that
-says done, or you.
+on its turns per node, two rounds without progress, a lead that says done, or
+you.
 
 What a run is held to comes from the first of these that says anything:
 
@@ -446,10 +465,42 @@ Per node: `role` (a specialist of `kind: role`), `agent`, `model`, `delegates`,
 the node that reports to you and must be one of the nodes.
 
 `loadout team new quick-review` writes that file for you and says where it is;
-`loadout team edit quick-review` opens it. Neither does anything you could not
-do with a text editor, which is the point — the file is the thing, and a command
-that asked you twenty questions and assembled one would be a second way of
-describing a team that has to be kept in step with the parser that reads it.
+`loadout team edit quick-review` opens it. The file is the thing, and you can
+write all of it in a text editor.
+
+### Changing a team without opening its file
+
+```
+loadout team set quick-review budget 10
+loadout team set quick-review allow-on-request "npm install" "npx playwright install"
+loadout team set quick-review nodes.reviewer.model opus
+loadout team unset quick-review budget
+loadout team node add quick-review checker --role role.verifier
+loadout team node remove quick-review checker
+```
+
+Each changes the one value and leaves the rest of the file as you wrote it,
+comments included. The result is read the way a run would read it before
+anything is written, so a role that does not exist or a command that can't be
+allowed is refused, and the file stays as it was. `--dry-run` says what would
+change. A list is given whole, each item in quotes. Name a field that isn't
+one and the refusal lists them all.
+
+Studio's team page has the same fields under **Change it**, with what each
+node's role may and may never run. The teams that ship and the ones from a
+pack can't be changed: make one from them first.
+
+A node's `parameters` are written `name=value`:
+`loadout team set quick-review nodes.support.parameters department=support`.
+
+What a role may and may never run belongs to the role, not the team. `loadout
+instructions export role.reviewer` copies it into your workspace, and the copy
+is yours to edit. Every team that uses the role gets your copy, and updates to
+the one that ships stop reaching it.
+
+What you can't change this way is the team's name and the triggers it suggests.
+Those are in the file, though a trigger rule of your own can start any team:
+see `loadout trigger add`. A run already going keeps the team it started with.
 
 Copying is nearly always the better start:
 
@@ -854,6 +905,8 @@ plain: no criteria means "done" is the lead's word for it.
 - **Whether the evidence is true.** `because` is a sentence the lead wrote. What
   is enforced is that a claim of `met` cites something, not that the something
   says what the lead says it says.
+- **`budget: wall_clock` in a team file.** It is parsed and printed by
+  `team show`, and no run is stopped by it. `team set` won't write it.
 - **`stop_when` in a team file.** It is parsed, printed by `team show`, and read
   by nothing that runs. `goal_met`, `budget_spent` and `no_progress_2_rounds`
   are hard-coded in the loop whatever a team file lists.

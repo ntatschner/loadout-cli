@@ -189,6 +189,14 @@ public sealed class TeamRules
     /// </summary>
     public List<string> Allow { get; set; } = [];
 
+    /// <summary>
+    /// Commands nobody has to be asked about, but no node starts with: a lead
+    /// that finds one is needed turns it on for the rest of its run, and an
+    /// autonomous run takes that as agreed. Anything a lead asks for that is
+    /// not covered here waits for a person, or stops a run with nobody watching.
+    /// </summary>
+    public List<string> AllowOnRequest { get; set; } = [];
+
     /// <summary>Conditions that end a run: goal_met, budget_spent, no_progress_2_rounds.</summary>
     public List<string> StopWhen { get; set; } = [];
 

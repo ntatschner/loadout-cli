@@ -92,11 +92,43 @@ internal sealed class NodeSessions
         var restarted = false;
         var resumed = false;
         var briefing = prompt;
+        var unready = 0;
 
         for (var attempt = 1; attempt <= 2; attempt++)
         {
             var turn = await session.TurnAsync(prompt, watching.SawAsync, ct, limit).ConfigureAwait(false);
             cost += turn.CostUsd;
+
+            // It stopped before doing anything, because the tool that answers
+            // its permission questions was not there yet. Nothing about the
+            // work failed, so it is started again as it was, a few times.
+            if (!turn.Silent && !turn.Completed && restart is not null && unready < UnreadyRetries
+                && await UnansweredAsync(session, ct).ConfigureAwait(false))
+            {
+                unready++;
+
+                await journal.WriteAsync("node.retried", brief.Node, new
+                {
+                    how = "again",
+                    because = "the tool that answers its permission questions had not started",
+                    attempt = unready,
+                }, ct).ConfigureAwait(false);
+
+                var again = await ReplaceAsync(launch, restart, session.SessionId ?? Resuming(launch), ct).ConfigureAwait(false);
+
+                if (again.Failed)
+                {
+                    await StuckAsync(journal, brief, again.Error, ct).ConfigureAwait(false);
+
+                    return new NodeTurn(null, cost, false, said) { Stuck = true, Launch = null };
+                }
+
+                launch = again.Value!;
+                session = launch.Session!;
+                watching.Steering = session;
+                attempt--;
+                continue;
+            }
 
             // A resume that never got going: the conversation could not be
             // picked up. Started afresh in the same tree, with the brief
@@ -300,6 +332,40 @@ internal sealed class NodeSessions
         }
 
         return new NodeTurn(null, cost, false, said) { Launch = launch };
+    }
+
+    /// <summary>How many times a node whose permission tool was not there is started again.</summary>
+    private const int UnreadyRetries = 2;
+
+    /// <summary>
+    /// Whether an agent gave up because the launcher's permission tool was not
+    /// among its tools when it looked.
+    /// </summary>
+    /// <remarks>
+    /// Run 20261210-2157-1095 lost five nodes to this in two rounds, each
+    /// about thirty seconds after it was launched, while others started beside
+    /// them were fine. The agent says it on its error stream and exits, so the
+    /// exit is waited for before the stream is read.
+    /// </remarks>
+    private static async Task<bool> UnansweredAsync(HeadlessSession session, CancellationToken ct) =>
+        (await session.LastWordsAsync(ct).ConfigureAwait(false)).Any(line =>
+            line.Contains("loadout_permission", StringComparison.Ordinal)
+            && line.Contains("not found", StringComparison.Ordinal));
+
+    /// <summary>The conversation a launch was asked to pick up, or null where it began one.</summary>
+    private static string? Resuming(HeadlessLaunch launch)
+    {
+        var arguments = launch.Plan.Arguments;
+
+        for (var i = 0; i + 1 < arguments.Count; i++)
+        {
+            if (arguments[i] == "--resume")
+            {
+                return arguments[i + 1];
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

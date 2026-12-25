@@ -184,6 +184,14 @@ public sealed class ClaudeAdapter : AgentAdapterBase
             ? new Dictionary<string, string>()
             : new Dictionary<string, string>(context.ResolvedEnvironment);
 
+        // Claude Code gives an MCP server thirty seconds to start, and a node
+        // whose permission tool is not there by then exits without working.
+        // Several nodes starting at once can take longer than that.
+        if (context.Headless?.PermissionAnswerer is { Length: > 0 })
+        {
+            environment.TryAdd("MCP_TIMEOUT", "120000");
+        }
+
         return OperationResult<AgentInvocation>.Ok(
             new AgentInvocation(
                 descriptor.ExecutablePath,

@@ -66,6 +66,62 @@ public static partial class RunAllowances
         return (rules, refused);
     }
 
+    /// <summary>
+    /// Which of the commands a lead asked for the team agreed to beforehand,
+    /// as rules, and which it did not.
+    /// </summary>
+    /// <remarks>
+    /// What is given is what was asked for, never the wider rule it falls
+    /// under: a team that agreed to <c>npm install</c> and a lead that asked
+    /// for one package comes to that package. Covered by whole words, so
+    /// <c>npm install</c> agrees to nothing called <c>npm installer</c>.
+    /// </remarks>
+    /// <param name="agreed">The team's <c>allow_on_request</c>.</param>
+    /// <param name="asked">What the lead's question names.</param>
+    public static (IReadOnlyList<string> Rules, IReadOnlyList<string> Beyond) Within(
+        IEnumerable<string>? agreed, IEnumerable<string>? asked)
+    {
+        var covering = Parse(agreed).Rules;
+        var rules = new List<string>();
+        var beyond = new List<string>();
+
+        foreach (var one in asked ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(one))
+            {
+                continue;
+            }
+
+            if (Parse([one]).Rules is [var rule] && covering.Any(wide => Covers(wide, rule)))
+            {
+                rules.Add(rule);
+            }
+            else
+            {
+                beyond.Add(one.Trim());
+            }
+        }
+
+        return ([.. rules.Distinct(StringComparer.Ordinal)], beyond);
+    }
+
+    private static bool Covers(string wide, string rule)
+    {
+        if (string.Equals(wide, rule, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (!wide.EndsWith(":*)", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var prefix = wide[..^3].TrimEnd();
+
+        return rule.StartsWith(prefix, StringComparison.Ordinal) && rule.Length > prefix.Length && rule[prefix.Length] is (' ' or ':');
+    }
+
     /// <summary>A refusal in a sentence, naming each command and why.</summary>
     public static string Explain(IReadOnlyList<Refusal> refused) =>
         string.Join(" ", refused.Select(one => $"'{one.Asked}' cannot be allowed: {one.Because}."));

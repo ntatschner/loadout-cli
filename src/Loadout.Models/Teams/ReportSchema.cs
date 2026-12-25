@@ -72,7 +72,8 @@ public static class ReportSchema
               "properties": {
                 "question": { "type": "string" },
                 "options": { "type": "array", "items": { "type": "string" }, "minItems": 2 },
-                "recommendation": { "type": "string" } } } },
+                "recommendation": { "type": "string" },
+                "allow": { "type": "array", "items": { "type": "string" } } } } },
             "requests": { "type": "array", "items": {
               "type": "object", "additionalProperties": false, "required": ["node", "task", "deliverable"],
               "properties": {

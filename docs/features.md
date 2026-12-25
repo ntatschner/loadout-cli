@@ -144,6 +144,7 @@ one that already works is the way to start:
 ```sh
 loadout team list
 loadout team new docs-crew-mine --from docs-crew
+loadout team set docs-crew-mine budget 10
 loadout team edit docs-crew-mine
 ```
 

@@ -380,6 +380,17 @@ public sealed class HeadlessSession : IAsyncDisposable
         return (exitCode, killed);
     }
 
+    /// <summary>
+    /// Everything an agent that has stopped answering wrote to its error
+    /// stream, once it has gone; or what there is after a few seconds.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> LastWordsAsync(CancellationToken ct = default)
+    {
+        await Task.WhenAny(Task.WhenAll(_process.Exited, _errorPump), Task.Delay(TimeSpan.FromSeconds(5), ct)).ConfigureAwait(false);
+
+        return StandardError;
+    }
+
     /// <summary>Stops the agent now, whatever it is doing.</summary>
     public void Kill() => _process.Kill();
 

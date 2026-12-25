@@ -63,15 +63,61 @@ public static class RoleTools
         "Bash(tail)",
         "Bash(wc)",
         "Bash(sort)",
+        "Bash(sort -u)",
+        "Bash(sort -n)",
+        "Bash(sort -r)",
+        "Bash(sort -rn)",
+        "Bash(sort -nr)",
         "Bash(uniq)",
+        "Bash(uniq -c)",
+        "Bash(uniq -d)",
         "Bash(cmp :*)",
         "Bash(diff :*)",
+
+        // The same, from four runs in December 2026 that were refused 106
+        // calls. None of these writes a file or runs another program, which
+        // is what keeps awk, xargs and find off the list.
+        "Bash(cut :*)",
+        "Bash(tr :*)",
+        "Bash(stat :*)",
+        "Bash(basename :*)",
+        "Bash(dirname :*)",
+        "Bash(realpath :*)",
+        "Bash(which :*)",
+        "Bash(command -v :*)",
+        "Bash(date)",
+
+        // Reading part of a file. Its script can write and run things too, so
+        // it always comes to the gate, which reads the script, and allows
+        // changing a file in place only where the role may edit one.
+        "Bash(sed :*)",
+
+        // What a loop or a condition is made of.
+        "Bash(true)",
+        "Bash(false)",
+        "Bash(test :*)",
+        "Bash([ :*)",
+        "Bash(sleep :*)",
+        "Bash(break)",
+        "Bash(continue)",
+        "Bash(exit)",
+        "Bash(exit :*)",
 
         // Exactly these: a prefix would carry "git branch -a -D main" with it.
         "Bash(git branch)",
         "Bash(git branch -a)",
         "Bash(git branch -r)",
         "Bash(git branch --show-current)",
+        "Bash(git branch --list)",
+        "Bash(git branch -v)",
+        "Bash(git branch -vv)",
+        "Bash(git cat-file :*)",
+        "Bash(git ls-files)",
+        "Bash(git ls-files :*)",
+        "Bash(git ls-tree :*)",
+        "Bash(git merge-base :*)",
+        "Bash(git rev-list :*)",
+        "Bash(git blame :*)",
 
         // What the launcher already knows about this project, which every
         // brief tells a node to look up, and four nodes were refused.
@@ -81,6 +127,8 @@ public static class RoleTools
         "Bash(loadout docs find:*)",
         "Bash(loadout instructions show:*)",
         "Bash(loadout instructions explain:*)",
+        "Bash(loadout voice check:*)",
+        "Bash(loadout team status:*)",
 
         // To print an exit code, which half of what one run's reviewer and
         // verifier were refused came down to. Echo into a file is judged as
@@ -110,6 +158,10 @@ public static class RoleTools
         "Bash(npm test:*)",
         "Bash(npm run test:*)",
         "Bash(npm run build:*)",
+        "Bash(npm run check:*)",
+        "Bash(npm run lint:*)",
+        "Bash(npx vitest)",
+        "Bash(npx vitest :*)",
         "Bash(cargo build:*)",
         "Bash(cargo test:*)",
         "Bash(go build:*)",
@@ -162,6 +214,10 @@ public static class RoleTools
         "Bash(git checkout -- :*)",
         "Bash(git mv:*)",
         "Bash(git rm:*)",
+
+        // What package.json already names. Adding a package is a choice, and
+        // is the team's to allow beforehand.
+        "Bash(npm install)",
     ];
 
     /// <summary>Recording a change on the node's own branch.</summary>

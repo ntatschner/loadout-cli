@@ -235,8 +235,14 @@ public sealed class TeamShowCommand : AsyncCommand<TeamShowCommand.Settings>
                 team.Description,
                 team.Goal,
                 team.Declarations,
+                team.Capabilities,
                 team.Template,
                 team.Lead,
+
+                // Where it came from, and why it cannot be changed from here
+                // where it cannot, so a page need not work either out.
+                origin = catalogue.Origin(team.Name).ToString().ToLowerInvariant(),
+                fixedBecause = TeamFiles.Whyever(team.Name, catalogue.Origin(team.Name), catalogue.Source(team.Name)),
                 nodes = team.Nodes.Select(n => new
                 {
                     name = n.Key,
@@ -248,14 +254,25 @@ public sealed class TeamShowCommand : AsyncCommand<TeamShowCommand.Settings>
                     n.Value.Delegates,
                     n.Value.Worktree,
                     n.Value.Parallel,
+                    n.Value.Parameters,
+
+                    // What a node in this role may do before anybody allows it
+                    // more, which until now only the source said.
+                    allowed = specialists.Find(n.Value.Role)?.Role is { } may
+                        ? Loadout.Agents.Teams.TeamRunner.AllowedFor(n.Value.Role, may) : [],
+                    denied = specialists.Find(n.Value.Role)?.Role?.DeniedTools ?? [],
                 }),
                 rules = new
                 {
                     team.Rules.Autonomy,
                     budget = new { team.Rules.Budget.Usd, team.Rules.Budget.Uncapped, team.Rules.Budget.TurnsPerNode, team.Rules.Budget.WallClock },
-                    gates = new { team.Rules.Gates.Outward, team.Rules.Gates.Merge, team.Rules.Gates.OutwardAllowedWhenAutonomous },
+                    gates = new { team.Rules.Gates.Outward, team.Rules.Gates.Merge, team.Rules.Gates.OutwardAllowedWhenAutonomous, team.Rules.Gates.Deliver },
+                    team.Rules.Allow,
+                    team.Rules.AllowOnRequest,
                     team.Rules.StopWhen,
                     team.Rules.TakeRecommendationAfter,
+                    team.Rules.OnTimeout,
+                    team.Rules.QuietLimit,
                 },
                 doneWhen = team.DoneWhen,
                 findings = problems.Select(f => new { f.Kind, f.Detail }),
@@ -333,6 +350,16 @@ public sealed class TeamShowCommand : AsyncCommand<TeamShowCommand.Settings>
             + (team.Rules.Budget.WallClock is { Length: > 0 } clock ? $", {Markup.Escape(clock)}" : string.Empty));
         output.WriteLine($"  merge      {(team.Rules.Gates.Merge.Count > 0 ? Markup.Escape(string.Join(" and ", team.Rules.Gates.Merge)) : "no merge gate")}");
         output.WriteLine($"  stops when {Markup.Escape(string.Join(", ", team.Rules.StopWhen))}");
+
+        if (team.Rules.Allow.Count > 0)
+        {
+            output.WriteLine($"  may run    {Markup.Escape(string.Join(", ", team.Rules.Allow))}, every node, from the start");
+        }
+
+        if (team.Rules.AllowOnRequest.Count > 0)
+        {
+            output.WriteLine($"  on request {Markup.Escape(string.Join(", ", team.Rules.AllowOnRequest))}, once the lead asks for it");
+        }
 
         if (TeamDuration.Parse(team.Rules.TakeRecommendationAfter) is { } after)
         {

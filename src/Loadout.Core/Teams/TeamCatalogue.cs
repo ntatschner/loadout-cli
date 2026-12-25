@@ -17,11 +17,13 @@ namespace Loadout.Core.Teams;
 /// Where each team's surviving definition was read from: a file path for one
 /// on disk, and the resource name for one that ships inside the launcher.
 /// </param>
+/// <param name="Capabilities">What a team here can ask for, to check a changed one against.</param>
 public sealed record TeamCatalogueResult(
     IReadOnlyDictionary<string, TeamDefinition> Teams,
     IReadOnlyList<RuleFinding> Findings,
     IReadOnlyDictionary<string, SpecialistOrigin> Origins,
-    IReadOnlyDictionary<string, string>? Sources = null)
+    IReadOnlyDictionary<string, string>? Sources = null,
+    IReadOnlyDictionary<string, DeclarationCapability>? Capabilities = null)
 {
     /// <summary>A team by name, or null.</summary>
     public TeamDefinition? Find(string name) =>
@@ -177,7 +179,7 @@ public sealed class TeamCatalogue : ITeamCatalogue
             findings.AddRange(Check(team, specialists, capabilities.Capabilities));
         }
 
-        return new TeamCatalogueResult(teams, findings, origins, sources);
+        return new TeamCatalogueResult(teams, findings, origins, sources, capabilities.Capabilities);
     }
 
     /// <summary>Whether a declaration talks about remedies at all.</summary>
@@ -460,6 +462,11 @@ public sealed class TeamCatalogue : ITeamCatalogue
         if (RunAllowances.Parse(team.Rules.Allow).Refused is { Count: > 0 } notAllowed)
         {
             Error("team-allow", $"Team '{team.Name}' sets allow, and {RunAllowances.Explain(notAllowed)}");
+        }
+
+        if (RunAllowances.Parse(team.Rules.AllowOnRequest).Refused is { Count: > 0 } notOnRequest)
+        {
+            Error("team-allow-on-request", $"Team '{team.Name}' sets allow_on_request, and {RunAllowances.Explain(notOnRequest)}");
         }
 
         if (!RunDelivery.IsKnown(team.Rules.Gates.Deliver))

@@ -41,12 +41,29 @@ internal sealed class DecideStep
 
         var decided = new List<(string, string, string)>();
 
-        foreach (var question in questions)
+        foreach (var asked in questions)
         {
             string? answer;
             var timed = false;
 
-            if (autonomy == "autonomous")
+            // Commands its recommendation would allow. Nobody has to be asked
+            // for those the team agreed to beforehand; for any other the answer
+            // is a person's, or nobody's.
+            var question = Shown(asked);
+            var (agreed, beyond) = RunAllowances.Within(run.Team.Rules.AllowOnRequest, asked.Allow);
+            string? because = null;
+
+            if (autonomy == "autonomous" && beyond.Count > 0)
+            {
+                answer = null;
+                because = $"The lead asked to allow {string.Join(", ", beyond.Select(one => $"'{one}'"))}, which "
+                    + $"team '{run.Team.Name}' does not agree to beforehand, and nobody is watching to say yes. "
+                    + "Add it to the team's allow_on_request, or allow it for this run with 'loadout team grants allow', "
+                    + "then carry the run on.";
+                run.Warnings.Add(because);
+                console.Note(because);
+            }
+            else if (autonomy == "autonomous")
             {
                 // Nobody is watching. The lead's own recommendation is the
                 // only answer available, and the journal says it was taken
@@ -56,6 +73,7 @@ internal sealed class DecideStep
             }
             else if (takeRecommendationAfter is { } wait
                 && console.AnswersInPlace
+                && beyond.Count == 0
                 && question.Recommendation is { Length: > 0 })
             {
                 // Decided now, before the wait, so the answer the timer would
@@ -90,7 +108,8 @@ internal sealed class DecideStep
 
             var rethink = string.Equals(answer, TeamRunner.ThinkAgain, StringComparison.Ordinal);
 
-            var by = autonomy == "autonomous" ? "recommendation"
+            var by = because is not null ? "nobody"
+                : autonomy == "autonomous" ? "recommendation"
                 : timed && rethink ? "timed think again"
                 : timed ? "timed default"
                 : answer is null ? "nobody"
@@ -115,15 +134,68 @@ internal sealed class DecideStep
                 },
                 ct).ConfigureAwait(false);
 
+            if (because is not null)
+            {
+                await journal.WriteAsync("run.note", null, new { text = because }, ct).ConfigureAwait(false);
+            }
+
             if (answer is null)
             {
                 return null;
             }
 
-            decided.Add((question.Question, rethink ? TeamRunner.ThinkAgainTold : answer, by));
+            if (asked.Allow is { Count: > 0 } && string.Equals(answer, asked.Recommendation, StringComparison.Ordinal))
+            {
+                // A person who chose it was shown the commands, so theirs is
+                // the agreement; what they may not agree to is still refused.
+                var rules = by == "person" ? RunAllowances.Parse(asked.Allow).Rules : agreed;
+
+                await GrantAsync(run, journal, rules, by, ct).ConfigureAwait(false);
+
+                answer += rules.Count > 0
+                    ? $" - every node of this run may now run {string.Join(", ", rules.Select(AskWording.Rule))}"
+                    : " - but none of those commands can be allowed this way";
+            }
+
+            decided.Add((asked.Question, rethink ? TeamRunner.ThinkAgainTold : answer, by));
         }
 
         return decided;
+    }
+
+    /// <summary>The question as a person is asked it, saying what choosing the recommendation would allow.</summary>
+    private static ReportQuestion Shown(ReportQuestion question) =>
+        question.Allow is { Count: > 0 } allow
+            ? question with
+            {
+                Question = $"{question.Question} (\"{question.Recommendation}\" lets every node of this run use "
+                    + $"{string.Join(", ", allow.Select(one => $"'{one}'"))} without asking again.)",
+            }
+            : question;
+
+    /// <summary>Gives every role in the team the commands a decision allowed, the way a run's own list is given.</summary>
+    private async Task GrantAsync(
+        RunContext run, JournalWriter journal, IReadOnlyList<string> rules, string by, CancellationToken ct)
+    {
+        if (rules.Count == 0)
+        {
+            return;
+        }
+
+        var now = _time.GetUtcNow();
+        var roles = run.Team.Nodes.Values.Select(node => node.Role).Distinct(StringComparer.Ordinal).ToList();
+
+        foreach (var role in roles)
+        {
+            var already = RunGrants.For(run.Directory, role);
+
+            foreach (var rule in rules.Where(rule => !already.Contains(rule, StringComparer.Ordinal)))
+            {
+                RunGrants.Agree(run.Directory, role, rule, now);
+            }
+        }
+
+        await journal.WriteAsync("run.allowed", null, new { rules, by, roles }, ct).ConfigureAwait(false);
     }
 
     /// <summary>

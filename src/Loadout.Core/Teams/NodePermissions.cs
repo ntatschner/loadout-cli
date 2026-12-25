@@ -199,6 +199,25 @@ public sealed record WriteScope(
             return Refusal(null);
         }
 
+        // Filled in by the shell, so what is judged here is not what is written.
+        if (named.Contains('$', StringComparison.Ordinal) || named.Contains('`', StringComparison.Ordinal))
+        {
+            return $"'{named}' holds a variable whose value cannot be told here. Name the path in full.";
+        }
+
+        var climbs = named.Contains("..", StringComparison.Ordinal);
+
+        if (climbs && !NodePermissions.Plain().IsMatch(named))
+        {
+            return $"'{named}' climbs with .. in a way that cannot be followed. Name the path in full.";
+        }
+
+        if (climbs && place.Unsure && !Path.IsPathRooted(named))
+        {
+            return $"'{named}' climbs from a directory the command may not have reached. "
+                + "Join the cd to it with &&, or name the path in full.";
+        }
+
         string full;
 
         if (Path.IsPathFullyQualified(named))
@@ -220,8 +239,11 @@ public sealed record WriteScope(
         }
         else
         {
-            // Still somewhere in the node's own tree.
-            return Refusal(Path.Join(place.Relative, named), locatable: true);
+            // Still somewhere in the node's own tree, as long as it climbs no
+            // higher than it has gone down.
+            var joined = Path.Join(place.Relative, named);
+
+            return Refusal(Climbed(joined) ?? joined, locatable: true);
         }
 
         if (Refusal(full, locatable: true) is { } refused)
@@ -250,6 +272,35 @@ public sealed record WriteScope(
         }
 
         return null;
+    }
+
+    /// <summary>A relative path with each <c>..</c> taken off, or null where it climbs out of where it started.</summary>
+    private static string? Climbed(string path)
+    {
+        var steps = new List<string>();
+
+        foreach (var step in path.Split('/', '\\'))
+        {
+            if (step is "" or ".")
+            {
+                continue;
+            }
+
+            if (step != "..")
+            {
+                steps.Add(step);
+            }
+            else if (steps.Count > 0)
+            {
+                steps.RemoveAt(steps.Count - 1);
+            }
+            else
+            {
+                return null;
+            }
+        }
+
+        return steps.Count == 0 ? "." : string.Join('/', steps);
     }
 
     /// <summary>
@@ -307,7 +358,8 @@ public sealed record WriteScope(
 /// <param name="Root">The full directory a <c>cd</c> moved to, or null while still in the node's own tree.</param>
 /// <param name="Relative">Where it has moved since, relative to <paramref name="Root"/> or to the tree.</param>
 /// <param name="Lost">Whether a <c>cd</c> went somewhere that cannot be told.</param>
-internal readonly record struct ShellPlace(string? Root, string Relative, bool Lost)
+/// <param name="Unsure">Whether a <c>cd</c> before this may have failed, or been skipped.</param>
+internal readonly record struct ShellPlace(string? Root, string Relative, bool Lost, bool Unsure = false)
 {
     /// <summary>Where every command starts: the node's own directory.</summary>
     public static ShellPlace Start { get; } = new(null, string.Empty, false);
@@ -1155,6 +1207,10 @@ public static partial class NodePermissions
         {
             "mkdir" or "rm" or "rmdir" or "touch" or "tee" or "mv" => Operands(arguments),
             "cp" => Copied(arguments),
+
+            // Always asked about, since its script can write too; with
+            // nothing to write, there is nothing more to hold it to.
+            "sed" => SedRefusal(words, out var edited) is null ? edited : [],
             "git" => GitWrites(arguments),
             _ => null,
         };
@@ -1327,7 +1383,7 @@ public static partial class NodePermissions
 
         var raw = all[1];
 
-        if (raw == "-" || raw.StartsWith('~') || raw.Contains('$', StringComparison.Ordinal) || raw.Contains('%', StringComparison.Ordinal))
+        if (raw.StartsWith('-') || raw.StartsWith('~') || raw.Contains('$', StringComparison.Ordinal) || raw.Contains('%', StringComparison.Ordinal))
         {
             return place with { Lost = true };
         }
@@ -1433,20 +1489,37 @@ public static partial class NodePermissions
       that only changes directory or sets a variable does nothing by itself
       and needs no rule; what runs after it still does. Writing a file with >
       is a write, and is allowed only where the role may write. A command
-      inside a command, $( ) or backticks, is refused whole: nothing here can
-      say what it runs.
+      inside a command, $( ), is judged the same way, and so is what a loop, a
+      condition or a subshell runs. Backticks are refused whole.
     */
-    private static PermissionDecision DecideShell(NodePolicy policy, string tool, string command)
+    private static PermissionDecision DecideShell(
+        NodePolicy policy, string tool, string command, ShellPlace start = default, int depth = 0)
     {
+        // PowerShell is not read this closely: its escapes are not the shell's,
+        // and no role is given it.
+        var posix = tool == "Bash";
+
         command = Literal(command);
 
-        if (command.Contains("$(", StringComparison.Ordinal) || command.Contains('`', StringComparison.Ordinal))
+        if (posix)
+        {
+            // A line carried on with a backslash is one line.
+            command = command.Replace("\\\r\n", " ", StringComparison.Ordinal).Replace("\\\n", " ", StringComparison.Ordinal);
+        }
+
+        var lifted = posix ? Lifted(command)
+            : command.Contains("$(", StringComparison.Ordinal) || command.Contains('`', StringComparison.Ordinal) ? null
+            : (command, []);
+
+        if (lifted is not { } read || depth > Deepest)
         {
             return new PermissionDecision(
                 false,
-                "That runs a command inside a command ($( ) or backticks), and what it runs cannot be "
-                + "checked. Run the parts as separate commands.");
+                "That runs a command inside a command in a way that cannot be checked: backticks, $'...', "
+                + "or a $( ) that does not close. Use $( ), or run the parts as separate commands.");
         }
+
+        command = read.Command;
 
         if (command.Contains("<<", StringComparison.Ordinal))
         {
@@ -1456,9 +1529,7 @@ public static partial class NodePermissions
                 + "or run the command without one.");
         }
 
-        var parts = Parts(command);
-
-        if (parts is null)
+        if (Split(command, posix) is not { } parts)
         {
             return new PermissionDecision(
                 false,
@@ -1468,29 +1539,63 @@ public static partial class NodePermissions
 
         var several = parts.Count > 1;
         PermissionDecision? decided = null;
-        var place = ShellPlace.Start;
 
-        foreach (var part in parts)
+        // What each command inside this one runs, wherever this one has got to.
+        var moves = parts.Any(part => IsChangeOfDirectory(Unassigned(posix ? Bare(part.Text, out _, out _) : part.Text)));
+
+        foreach (var body in read.Inside)
         {
+            var inner = DecideShell(policy, tool, body, moves ? start with { Lost = true } : start, depth + 1);
+
+            if (!inner.Allowed)
+            {
+                return inner with { Reason = $"Inside $( ), {inner.Reason}", Blocked = inner.Blocked ?? Shorten(body) };
+            }
+
+            decided ??= inner;
+        }
+
+        var place = start with { Relative = start.Relative ?? string.Empty };
+        var outside = new Stack<ShellPlace>();
+        var before = string.Empty;
+
+        // A loop's body starts again from wherever it ended, so a cd in one
+        // leaves nowhere certain from the loop on.
+        var wanders = false;
+        var values = posix
+            ? new ShellValues(parts, parts.Any(part => Bare(part.Text, out var opened, out _) != part.Text || opened > 0 || Loop().IsMatch(part.Text)))
+            : null;
+
+        for (var index = 0; index < parts.Count; index++)
+        {
+            var (part, after) = parts[index];
+            var opened = 0;
+            var closed = 0;
+            var negated = false;
+            var bare = posix ? Bare(part, out opened, out negated) : part;
+
+            for (var i = 0; i < opened; i++)
+            {
+                outside.Push(place);
+            }
+
+            if (posix && !wanders && moves && Loop().IsMatch(part))
+            {
+                wanders = true;
+                place = place with { Lost = true };
+            }
+
             var targets = new List<string>();
-            var (words, writes) = Redirected(part, targets);
+            var (words, writes) = Redirected(bare, targets);
+
+            if (posix)
+            {
+                words = ForLoop().Replace(Shut(words, outside.Count, out closed), string.Empty);
+            }
+
+            var set = words;
 
             words = Unassigned(words);
-
-            // Nothing but a variable being set, or a change of directory:
-            // neither runs anything, and whatever follows is judged itself -
-            // from wherever the change of directory left it.
-            if (words.Length == 0)
-            {
-                continue;
-            }
-
-            if (IsChangeOfDirectory(words))
-            {
-                place = Moved(words, place);
-
-                continue;
-            }
 
             if (writes && !DecideOne(policy, "Write", null).Allowed)
             {
@@ -1505,7 +1610,7 @@ public static partial class NodePermissions
             // target says. Relative is the shell's own directory, which is the
             // node's tree.
             if (policy.Writes is { } scope
-                && targets.Select(one => scope.ShellRefusal(one, place)).FirstOrDefault(one => one is not null) is { } refused)
+                && targets.Select(one => scope.ShellRefusal(values?.Expand(one) ?? one, place)).FirstOrDefault(one => one is not null) is { } refused)
             {
                 return new PermissionDecision(
                     false,
@@ -1514,30 +1619,59 @@ public static partial class NodePermissions
                     Blocked: several ? Shorten(part) : null);
             }
 
-            var one = DecideOne(policy, tool, WithoutDirectory(words));
-
-            if (!one.Allowed)
+            // Nothing but a variable being set, or a change of directory:
+            // neither runs anything, and whatever follows is judged itself -
+            // from wherever the change of directory left it.
+            if (words.Length == 0)
             {
-                return several
-                    ? one with { Reason = $"Part of that command, '{Shorten(words)}': {one.Reason}", Blocked = Shorten(words) }
-                    : one;
+                values?.Set(set, before, after, outside.Count > 0);
+            }
+            else
+            {
+                values?.Ran();
+                words = values?.Expand(words) ?? words;
+
+                if (posix)
+                {
+                    words = Untimed(words);
+                }
+
+                if (IsChangeOfDirectory(words))
+                {
+                    place = Moved(words, place);
+
+                    // In a pipe or the background it moves only itself, and
+                    // after a ! what follows runs where it failed.
+                    if (negated || before is ("|" or "||") || after is ("|" or "&"))
+                    {
+                        place = place with { Lost = true };
+                    }
+                }
+                else if (DecidePart(policy, tool, words, part, several, place, posix) is var one)
+                {
+                    if (!one.Allowed)
+                    {
+                        return one;
+                    }
+
+                    decided ??= one;
+                }
             }
 
-            // Allowed by a rule, which says what may run and not where it
-            // may write. A command that writes by its arguments lands where
-            // they say, held to the scope like any file tool.
-            if (policy.Writes is { } held
-                && WrittenBy(words) is { } written
-                && written.Select(path => held.ShellRefusal(path, place)).FirstOrDefault(why => why is not null) is { } outside)
+            for (var i = 0; i < closed; i++)
             {
-                return new PermissionDecision(
-                    false,
-                    $"'{Shorten(part)}' writes where its arguments say. {outside}",
-                    WriteScopeRule,
-                    Blocked: several ? Shorten(part) : null);
+                place = outside.Pop();
             }
 
-            decided ??= one;
+            if (after != "&&")
+            {
+                var moved = place.Root is not null || place.Relative is { Length: > 0 };
+
+                place = place with { Unsure = place.Unsure || moved, Lost = place.Lost || wanders };
+            }
+
+            values?.Past(after);
+            before = after;
         }
 
         // Every part changes directory or sets a variable: nothing runs.
@@ -1545,6 +1679,77 @@ public static partial class NodePermissions
             true,
             "Nothing in that command runs anything by itself.",
             "cd");
+    }
+
+    /// <summary>One part of a command, against the rules and then against where it may write.</summary>
+    private static PermissionDecision DecidePart(
+        NodePolicy policy, string tool, string words, string part, bool several, ShellPlace place, bool posix)
+    {
+        var command = WithoutDirectory(words);
+        var blocked = several ? Shorten(words) : null;
+
+        if (posix && DefinesFunction(command))
+        {
+            return new PermissionDecision(
+                false,
+                $"'{Shorten(words)}' defines a function, and what a name runs after that cannot be told. Run the commands themselves.",
+                Blocked: blocked);
+        }
+
+        if (posix && CouldBeDenied(policy, command) is { } denied)
+        {
+            return new PermissionDecision(
+                false,
+                $"'{Shorten(words)}' leaves the shell to fill in what could be '{denied}', which the {policy.Role} role forbids. "
+                + "Write it out in full.",
+                Blocked: blocked);
+        }
+
+        var one = DecideOne(policy, tool, command);
+
+        if (!one.Allowed)
+        {
+            return several
+                ? one with { Reason = $"Part of that command, '{Shorten(words)}': {one.Reason}", Blocked = blocked }
+                : one;
+        }
+
+        if (posix && Words(command) is ["sed", ..])
+        {
+            var cannot = SedRefusal(command, out var edited);
+
+            if (cannot is null && edited.Count > 0 && !DecideOne(policy, "Edit", null).Allowed)
+            {
+                cannot = $"It changes files in place, and the {policy.Role} role may not edit files. "
+                    + "Report what you needed and why, and let whoever briefed you decide.";
+            }
+
+            if (cannot is not null)
+            {
+                return new PermissionDecision(false, $"'{Shorten(words)}' was refused. {cannot}", Blocked: blocked);
+            }
+        }
+
+        // Allowed by a rule, which says what may run and not where it
+        // may write. A command that writes by its arguments lands where
+        // they say, held to the scope like any file tool.
+        if (policy.Writes is { } held && WrittenBy(words) is { } written)
+        {
+            var outside = written.Count > 0 && posix && EscapesQuotes(words)
+                ? "A quote in it is escaped, so which files it names cannot be told. Name them without."
+                : written.Select(path => held.ShellRefusal(path, place)).FirstOrDefault(why => why is not null);
+
+            if (outside is not null)
+            {
+                return new PermissionDecision(
+                    false,
+                    $"'{Shorten(part)}' writes where its arguments say. {outside}",
+                    WriteScopeRule,
+                    Blocked: several ? Shorten(part) : null);
+            }
+        }
+
+        return one;
     }
 
     /// <summary>Whether one call, one command, may be made.</summary>
@@ -1867,94 +2072,6 @@ public static partial class NodePermissions
     private static partial Regex QuotedHereDocument();
 
     /// <summary>
-    /// A command split where the shell would split it, or null where its
-    /// quotes do not close.
-    /// </summary>
-    internal static IReadOnlyList<string>? Parts(string command)
-    {
-        var parts = new List<string>();
-        var current = new StringBuilder();
-        char? quote = null;
-
-        void Finish()
-        {
-            var text = current.ToString().Trim();
-
-            if (text.Length > 0)
-            {
-                parts.Add(text);
-            }
-
-            current.Clear();
-        }
-
-        for (var i = 0; i < command.Length; i++)
-        {
-            var c = command[i];
-
-            if (quote is { } open)
-            {
-                if (c == open)
-                {
-                    quote = null;
-                }
-                else if (c == '\\' && open == '"' && i + 1 < command.Length)
-                {
-                    current.Append(c);
-                    c = command[++i];
-                }
-
-                current.Append(c);
-
-                continue;
-            }
-
-            if (c is '\'' or '"')
-            {
-                quote = c;
-                current.Append(c);
-
-                continue;
-            }
-
-            var next = i + 1 < command.Length ? command[i + 1] : '\0';
-            var previous = i > 0 ? command[i - 1] : '\0';
-
-            // An & that belongs to a redirection - 2>&1, &> file - is part of
-            // the command it redirects, not a place it splits.
-            if (c == '&' && (previous == '>' || next == '>'))
-            {
-                current.Append(c);
-
-                continue;
-            }
-
-            if (c is ';' or '\n' or '\r' or '|' or '&')
-            {
-                Finish();
-
-                if ((c == '&' && next == '&') || (c == '|' && next is '|' or '&'))
-                {
-                    i++;
-                }
-
-                continue;
-            }
-
-            current.Append(c);
-        }
-
-        if (quote is not null)
-        {
-            return null;
-        }
-
-        Finish();
-
-        return parts;
-    }
-
-    /// <summary>
     /// A part without its redirections, and whether any of them writes a file.
     /// </summary>
     /// <remarks>
@@ -1993,6 +2110,14 @@ public static partial class NodePermissions
             {
                 quote = c;
                 words.Append(c);
+
+                continue;
+            }
+
+            // An escaped quote opens nothing, and hides no redirection after it.
+            if (c == '\\' && i + 1 < part.Length && part[i + 1] is ('"' or '\''))
+            {
+                words.Append(c).Append(part[++i]);
 
                 continue;
             }

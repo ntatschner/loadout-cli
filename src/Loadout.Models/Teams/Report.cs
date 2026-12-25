@@ -268,10 +268,19 @@ public sealed record ReportBlocker(
     [property: JsonPropertyName("unblocked_by")] string UnblockedBy);
 
 /// <summary>A decision the node may not make.</summary>
+/// <param name="Question">What has to be decided.</param>
+/// <param name="Options">The answers there are.</param>
+/// <param name="Recommendation">The one the node would take.</param>
+/// <param name="Allow">
+/// Commands the recommendation allows the run's nodes, or null for none. Named
+/// here because words allow nothing: run 20261224-1826-b69e decided three
+/// times to allow a command, in a sentence, and was refused it each time.
+/// </param>
 public sealed record ReportQuestion(
     [property: JsonPropertyName("question")] string Question,
     [property: JsonPropertyName("options")] IReadOnlyList<string> Options,
-    [property: JsonPropertyName("recommendation")] string Recommendation);
+    [property: JsonPropertyName("recommendation")] string Recommendation,
+    [property: JsonPropertyName("allow"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Allow = null);
 
 /// <summary>A lead asking for a node to be briefed.</summary>
 /// <param name="Node">The node to brief, or an instance of it such as <c>implementer/2</c>.</param>
