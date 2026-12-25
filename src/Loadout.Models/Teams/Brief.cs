@@ -100,6 +100,7 @@ public sealed record BriefDelegate(
 /// <param name="OutwardAllowed">Outward actions this node may take, each named exactly. Empty means none.</param>
 /// <param name="Home">A throwaway home directory for roles that run documented commands, or null.</param>
 /// <param name="From">The commit or branch a new worktree is made from, or null for the repository's head.</param>
+/// <param name="AllowOnRequest">Commands a lead may turn on for its run by asking, or null where there are none or the node is not the lead.</param>
 public sealed record BriefConstraints(
     [property: JsonPropertyName("mode")] string Mode,
     [property: JsonPropertyName("budget_usd")] decimal? BudgetUsd = null,
@@ -107,7 +108,8 @@ public sealed record BriefConstraints(
     [property: JsonPropertyName("worktree")] string? Worktree = null,
     [property: JsonPropertyName("outward_allowed")] IReadOnlyList<string>? OutwardAllowed = null,
     [property: JsonPropertyName("home")] string? Home = null,
-    [property: JsonPropertyName("from")] string? From = null);
+    [property: JsonPropertyName("from")] string? From = null,
+    [property: JsonPropertyName("allow_on_request"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? AllowOnRequest = null);
 
 /// <summary>What kind of thing a node hands back.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<DeliverableKind>))]

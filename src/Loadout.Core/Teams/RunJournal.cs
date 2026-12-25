@@ -1676,6 +1676,8 @@ public sealed class RunJournal : IRunJournal
             "node.failed" => $"could not start: {entry.Text("error")}",
             "node.silent" => $"wrote nothing for {entry.Text("limit") ?? "too long"}, and was stopped"
                 + (entry.Yes("exited") ? " (its process had already exited)" : string.Empty),
+            "node.retried" when entry.Text("how") == "again" =>
+                "started again" + (entry.Text("because") is { Length: > 0 } why ? $": {why}" : string.Empty),
             "node.retried" => entry.Text("how") == "resumed"
                 ? "started again on its own conversation, told it was cut off"
                 : "started again afresh in the same tree, told it was cut off"

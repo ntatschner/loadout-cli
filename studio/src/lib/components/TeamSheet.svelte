@@ -182,7 +182,7 @@
       {#if v.forProject}
         <Picker label="Project" options={projectOptions} selected={Math.max(0, projects.findIndex((one) => one.name === v.project))} onpick={(option) => (v.project = option.name)} />
       {/if}
-      <p class="ls-note">This writes the file and tells you where it is. Its nodes, rules and done-when are written in the file.</p>
+      <p class="ls-note">This writes the file and tells you where it is. Its nodes, rules and done-when are changed on the team’s own page, or in the file.</p>
     {:else}
       <div class="two">
         <div class="ls-field">

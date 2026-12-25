@@ -7,32 +7,17 @@
   import HaloButton from '../lib/components/HaloButton.svelte';
   import RoleRecord from '../lib/components/RoleRecord.svelte';
   import RunCard from '../lib/components/RunCard.svelte';
+  import TeamEditor from '../lib/components/TeamEditor.svelte';
   import TeamNodes from '../lib/components/TeamNodes.svelte';
   import TeamRules from '../lib/components/TeamRules.svelte';
   import { readJson, SignedOut, teamApi } from '../lib/api';
+  import { lineFor } from '../lib/commandLine';
   import { runJob } from '../lib/jobs';
   import { router } from '../lib/router.svelte';
   import { studio } from '../lib/state.svelte';
+  import type { ShownTeam } from '../lib/teamFields';
   import type { SheetKind, SheetValues } from '../lib/teamSheet';
   import { summaryOf } from '../lib/teamsData';
-
-  interface Shown {
-    name: string;
-    description: string;
-    goal?: string;
-    template: boolean;
-    lead: string;
-    nodes: { name: string; role: string; mode?: string; deliverable?: string; model?: string; delegates: string[]; worktree: boolean; parallel: number }[];
-    rules: {
-      autonomy: string;
-      budget: { usd?: number; uncapped: boolean; turnsPerNode?: number; wallClock?: string };
-      gates: { outward: string; merge: string[]; outwardAllowedWhenAutonomous: string[] };
-      stopWhen: string[];
-      takeRecommendationAfter?: string;
-    };
-    doneWhen: string[];
-    findings: { kind: string; detail: string }[];
-  }
 
   interface Props {
     name: string;
@@ -42,11 +27,14 @@
 
   let { name, onsheet = undefined }: Props = $props();
 
-  let team = $state<Shown | null>(null);
+  let team = $state<ShownTeam | null>(null);
   let origin = $state<string | null>(null);
   let problem = $state<string | null>(null);
   let where = $state<string | null>(null);
   let removing = $state(false);
+  let roleNames = $state<string[]>([]);
+
+  const readTeam = (asked: string) => readJson<ShownTeam>('team show', [asked]);
 
   $effect(() => {
     const asked = name;
@@ -54,8 +42,8 @@
     problem = null;
     where = null;
 
-    readJson<Shown>('team show', [asked]).then(
-      (read) => (team = read),
+    readTeam(asked).then(
+      (read) => (asked === name ? (team = read) : undefined),
       (error: Error) => (error instanceof SignedOut ? (studio.signedOut = true) : (problem = error.message)),
     );
     readJson<{ teams: { name: string; origin: string }[] }>('team list').then(
@@ -63,6 +51,28 @@
       () => undefined,
     );
   });
+
+  // The roles a node can be given, read once: without them the box takes a name typed.
+  $effect(() => {
+    readJson<{ specialists: { id: string }[] }>('instructions list', ['--kind', 'role']).then(
+      (read) => (roleNames = read.specialists.map((one) => one.id)),
+      () => undefined,
+    );
+  });
+
+  // One change to the team's file. What the page shows is then what the file
+  // says, read again, rather than what was typed.
+  async function change(path: string, words: string[], said: string): Promise<boolean> {
+    const asked = name;
+
+    return studio.perform(() => runJob(path, words), said, lineFor(path, words), async () => {
+      const read = await readTeam(asked);
+
+      if (asked === name) {
+        team = read;
+      }
+    });
+  }
 
   const yours = $derived(origin === 'workspace' || origin === 'project');
   const runs = $derived(studio.runs.filter((run) => run.team === name));
@@ -74,10 +84,10 @@
           ['How it runs', team.rules.autonomy],
           ['What it may spend', team.rules.budget.uncapped ? 'no cap, on purpose' : team.rules.budget.usd ? `$${team.rules.budget.usd} a run` : 'not set'],
           ...(team.rules.budget.turnsPerNode ? [['Turns a node', String(team.rules.budget.turnsPerNode)] as [string, string]] : []),
-          ...(team.rules.budget.wallClock ? [['Time at most', team.rules.budget.wallClock] as [string, string]] : []),
+          ...(team.rules.allow?.length ? [['May run', team.rules.allow.join(', ')] as [string, string]] : []),
+          ...(team.rules.allowOnRequest?.length ? [['May turn on', `${team.rules.allowOnRequest.join(', ')}, when the lead asks for it`] as [string, string]] : []),
           ['Outside this machine', team.rules.gates.outward],
           ...(team.rules.gates.merge.length ? [['Merges it asks about', team.rules.gates.merge.join(', ')] as [string, string]] : []),
-          ['It stops when', team.rules.stopWhen.join('; ') || 'its lead says done'],
           ['Done when', team.doneWhen.length ? team.doneWhen.join('; ') : 'the lead proposes, and you agree before any worker starts'],
           ...(team.rules.takeRecommendationAfter ? [['When nobody answers', `takes the lead’s recommendation after ${team.rules.takeRecommendationAfter}`] as [string, string]] : []),
         ]
@@ -148,6 +158,16 @@
     <h2 class="ls-zone" id="tp-rules">What a run of it follows</h2>
     <TeamRules {rows} />
     <CommandAction path="team capabilities" title="What a team’s declarations can ask for" label="Show" />
+  </section>
+
+  <section class="tblock" aria-labelledby="tp-change">
+    <h2 class="ls-zone" id="tp-change">Change it</h2>
+    {#if team.fixedBecause}
+      <p class="calm">This one isn’t yours to change: {team.origin === 'pack' ? 'it came from a pack' : 'it ships with Loadout'}. Make a team from it and change the copy.</p>
+      <HaloButton label="Make a team from it" cmd={`opens Make a team · from ${team.name}`} onpress={() => onsheet?.('make', { from: team!.name })} />
+    {:else}
+      {#key team.name}<TeamEditor {team} roles={roleNames} disabledReason={watch} onchange={change} />{/key}
+    {/if}
   </section>
 
   <section class="tblock" aria-labelledby="tp-runs">

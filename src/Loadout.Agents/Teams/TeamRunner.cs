@@ -958,7 +958,7 @@ public sealed partial class TeamRunner : ITeamRunner
     /// catalogue before building, which run 20260923-1216-be60's lead was
     /// then refused for the same reason.
     /// </remarks>
-    internal static List<string> AllowedFor(string roleId, RoleDefinition definition) =>
+    public static IReadOnlyList<string> AllowedFor(string roleId, RoleDefinition definition) =>
         (definition.AllowedTools ?? [])
             .Union(MemberTools, StringComparer.Ordinal)
             .Union(CatalogueReading, StringComparer.Ordinal)
@@ -1017,11 +1017,22 @@ public sealed partial class TeamRunner : ITeamRunner
         return (allow, deny);
     }
 
-    /// <summary>The catalogue's reading tools, which every node may call.</summary>
+    /// <summary>The launcher's reading tools, which every node may call.</summary>
     internal static readonly IReadOnlyList<string> CatalogueReading =
     [
         "mcp__loadout__loadout_tools_search",
         "mcp__loadout__loadout_tools_show",
+
+        // What the launcher knows about the project. Every brief says to look
+        // before working something out again, and the command-line forms were
+        // allowed while these were refused.
+        "mcp__loadout__loadout_recall",
+        "mcp__loadout__loadout_locate",
+        "mcp__loadout__loadout_code_map",
+        "mcp__loadout__loadout_tasks",
+        "mcp__loadout__loadout_task_show",
+        "mcp__loadout__loadout_teams",
+        "mcp__loadout__loadout_specialist",
     ];
 
     /// <summary>The catalogue's recording tools: a submission to its inbox, and a usage record.</summary>
@@ -1251,7 +1262,10 @@ public sealed partial class TeamRunner : ITeamRunner
                 // the branch list can tell which run made what.
                 Worktree: node.Worktree ? BranchFor(runId, nodeName) : null,
                 OutwardAllowed: outwardAllowed,
-                From: from),
+                From: from,
+
+                // The lead's alone: it is the one whose questions are decided.
+                AllowOnRequest: parent is null && team.Rules.AllowOnRequest.Count > 0 ? team.Rules.AllowOnRequest : null),
             doneWhen,
             node.Parameters.Count > 0 ? node.Parameters : null,
             delegates,
@@ -1456,6 +1470,14 @@ public sealed partial class TeamRunner : ITeamRunner
 
         text.AppendLine($"- turns: {(c.MaxTurns is { } t ? t.ToString(System.Globalization.CultureInfo.InvariantCulture) : "the agent's default")}");
         text.AppendLine($"- outward actions allowed: {(c.OutwardAllowed is { Count: > 0 } o ? string.Join(", ", o) : "none")}");
+
+        if (c.AllowOnRequest is { Count: > 0 } onRequest)
+        {
+            text.AppendLine(
+                $"- commands you may turn on: {string.Join(", ", onRequest.Select(one => $"`{one}`"))}. No node has them yet. "
+                + "To turn one on, ask a question whose `allow` names it and whose recommendation is to allow it.");
+        }
+
         text.AppendLine();
 
         if (brief.Delegates is { Count: > 0 } delegates)

@@ -138,6 +138,10 @@
 | `loadout tools verify <draft> --agree` | Answer a held verify yourself: it shows the script and the cases it would run, asks, and runs them if you say yes. Only at a terminal, so an agent cannot say yes for you |
 | `loadout team list\|show\|run` | Run a team of agents against a project: a lead that briefs workers and reports to you |
 | `loadout team new\|edit\|remove` | Write a team of your own, open its file, or move it to the bin |
+| `loadout team set <team> <field> <value>` | Change one thing about a team you wrote, such as `budget`, `allow-on-request` or `nodes.reviewer.model`. A list is given whole. Checked before it is written, and `--dry-run` writes nothing |
+| `loadout team unset <team> <field>` | Take one thing out of a team you wrote, so it goes back to its default |
+| `loadout team node add <team> <node> --role <role>` | Add a node to a team you wrote. The lead may ask for it, or another node with `--briefed-by` |
+| `loadout team node remove <team> <node>` | Take a node out of a team you wrote, and out of what the others may ask for |
 | `loadout team restore <team>` | Put a team back from the bin where it was, the copy removed most recently. Refused while a team of that name exists |
 | `loadout team run <team> "<goal>" --done-when` | Say what the run is judged on, one per use. The lead must report a verdict and evidence for every one |
 | `loadout team run <team> "<goal>" --no-project-done-when` | Hold this run to none of the project's standing done-when (`teams: done_when:` in its `project.yaml`), or leave out one with `--drop-project-done-when`. The journal records what was left out |

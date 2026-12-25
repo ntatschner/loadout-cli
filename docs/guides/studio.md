@@ -619,7 +619,14 @@ are five depths, on keys **1** to **5**:
    a file is shown, and you're told how many.
 
 A team's page has its nodes, what a run of it follows, its runs here, and how
-its roles have been doing, read only when you open it. **The bin** puts runs and
+its roles have been doing, read only when you open it. **Change it** is where
+you set up a team of yours: what it may run from the start, what its lead may
+turn on, what it may spend, and each node's role, agent, model and who it may
+ask. Each node also lists what its role may run without asking and what it may
+never run, and can copy the role into your workspace so you can change that. You
+can add a node or take one out. Each change shows its command
+first and is checked before it's written. A team that ships or came from a pack
+can't be changed, so the page offers to make one from it instead. **The bin** puts runs and
 teams back, empties for good after naming what goes, and clears out old runs,
 saying which as a sentence first. **Remedies** answers a remedy's requests;
 trusting a remedy is a standing agreement, so the page shows the command for a

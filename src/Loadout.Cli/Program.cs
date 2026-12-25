@@ -888,6 +888,14 @@ public static class Program
             team.AddCommand<TeamShowCommand>("show");
             team.AddCommand<TeamNewCommand>("new");
             team.AddCommand<TeamEditCommand>("edit");
+            team.AddCommand<TeamSetCommand>("set");
+            team.AddCommand<TeamUnsetCommand>("unset");
+            team.AddBranch("node", node =>
+            {
+                node.SetDescription("The nodes of a team you wrote: add one, or take one out.");
+                node.AddCommand<TeamNodeAddCommand>("add");
+                node.AddCommand<TeamNodeRemoveCommand>("remove");
+            });
             team.AddCommand<TeamRemoveCommand>("remove");
             team.AddCommand<TeamRunCommand>("run");
             team.AddCommand<TeamLaunchCommand>("launch");
