@@ -23,6 +23,10 @@ namespace Loadout.Agents.Codex;
 /// for it in the home it was given.
 /// </para>
 /// <para>
+/// The person's sign-in is shared with it the same way, or Codex would ask them
+/// to sign in on every launch and forget it at the end of each.
+/// </para>
+/// <para>
 /// CODEX_HOME is set on the child process only, so the launcher's own
 /// environment and any sibling process are untouched.
 /// </para>
@@ -40,6 +44,12 @@ public sealed class CodexAdapter : AgentAdapterBase
     /// only the first would have <c>/archive</c> delete it with the launch.
     /// </summary>
     private static readonly string[] ConversationDirectories = ["sessions", "archived_sessions"];
+
+    /// <summary>
+    /// Where Codex keeps its sign-in inside its home, unless it was told to use
+    /// the system's keychain. It rewrites this in place when it refreshes it.
+    /// </summary>
+    private const string SignInFileName = "auth.json";
 
     public CodexAdapter(
         IExecutableResolver resolver,
@@ -138,8 +148,26 @@ public sealed class CodexAdapter : AgentAdapterBase
                 KeptDirectories: homeResult is null
                     ? null
                     : [.. ConversationDirectories.Select(name => new KeptDirectory(
-                        Path.Combine(homeResult, name), Path.Combine(".codex", name)))]));
+                        Path.Combine(homeResult, name), Path.Combine(".codex", name)))],
+                SharedFiles: SignIn(homeResult)));
     }
+
+    /// <summary>
+    /// The person's sign-in, or null where Codex is using its own home and has
+    /// it already, or the project's Codex files brought one.
+    /// </summary>
+    private static IReadOnlyList<SharedFile>? SignIn(string? home) =>
+        home is null || File.Exists(Path.Combine(home, SignInFileName))
+            ? null
+            : [new SharedFile(
+                Path.Combine(home, SignInFileName),
+                Path.Combine(".codex", SignInFileName),
+                "There is no Codex sign-in at ~/.codex/auth.json to share with this session, so Codex may ask "
+                + "you to sign in, and that sign-in is deleted when the session ends. Run 'codex login' once "
+                + "outside Loadout. If yours is kept in the system keychain, set cli_auth_credentials_store = "
+                + "\"file\" in ~/.codex/config.toml first.",
+                "Your Codex sign-in could not be kept in step with this session, so a sign-in made or refreshed "
+                + "in it was not saved to ~/.codex/auth.json. If Codex asks you to sign in, run 'codex login'.")];
 
     /// <summary>
     /// Has Codex report the conversation it is having, so it is filed under

@@ -367,6 +367,7 @@ public sealed class AgentLauncher : IAgentLauncher
 
             RestoreTranscript(launch, request);
             KeepDirectories(launch, warnings);
+            var shared = ShareFiles(launch, warnings);
             TrustWorkspace(launch, warnings);
 
             var startedAt = DateTimeOffset.UtcNow;
@@ -384,6 +385,8 @@ public sealed class AgentLauncher : IAgentLauncher
                     WithLaunch(WithTelemetry(launch.Invocation.Environment, launch.Config.Telemetry), launchId),
                     RemoveEnvironmentPrefixes: launch.Invocation.RemoveEnvironmentPrefixes),
                 ct).ConfigureAwait(false);
+
+            NoteUnshared(shared, warnings);
 
             // Closed either way, and the record says which happened: an ending
             // with no exit code is an agent that never ran.
@@ -479,6 +482,7 @@ public sealed class AgentLauncher : IAgentLauncher
 
         RestoreTranscript(launch, request);
         KeepDirectories(launch, warnings);
+        ShareFiles(launch, warnings);
 
         var launchId = await RecordStartAsync(launch, request, warnings, ct).ConfigureAwait(false);
 
@@ -591,6 +595,79 @@ public sealed class AgentLauncher : IAgentLauncher
                 $"{launch.Adapter.DisplayName}'s {Path.GetFileName(kept.Path)} could not be kept in "
                 + $"~/{kept.UnderHome.Replace('\\', '/')}, so what this session writes there is deleted when it ends "
                 + $"and cannot be resumed: {reason}");
+        }
+    }
+
+    /// <summary>
+    /// Links the person's own files an agent needs into its runtime directory,
+    /// and returns the ones that were.
+    /// </summary>
+    /// <remarks>
+    /// A link and never a copy. These hold a sign-in, and an agent that
+    /// refreshes one is given a new token and has the old one withdrawn: a
+    /// refreshed copy is deleted with the launch and leaves the person's own
+    /// file holding one that no longer works.
+    /// </remarks>
+    private List<(SharedFile File, string Target)> ShareFiles(Prepared launch, List<string> warnings)
+    {
+        var shared = new List<(SharedFile File, string Target)>();
+
+        if (_links is null || _environment is not { HomeDirectory.Length: > 0 })
+        {
+            return shared;
+        }
+
+        foreach (var file in launch.Invocation.SharedFiles ?? [])
+        {
+            var target = Path.Combine(_environment.HomeDirectory, file.UnderHome);
+
+            if (!File.Exists(target))
+            {
+                warnings.Add(file.WhenMissing);
+                continue;
+            }
+
+            try
+            {
+                _links.CreateForFile(file.Path, target);
+                shared.Add((file, target));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                warnings.Add($"{file.WhenUnshared} ({ex.Message})");
+            }
+        }
+
+        return shared;
+    }
+
+    /// <summary>
+    /// Says when an agent replaced a shared file instead of updating it, so
+    /// what it wrote is about to be deleted with the launch.
+    /// </summary>
+    /// <remarks>
+    /// The link relies on the agent writing in place, which is its business and
+    /// may change with a release. Compared by content, since two paths to one
+    /// file can never differ, and nothing read is kept or shown. An agent that
+    /// removed its own path, as signing out does, has nothing to lose here.
+    /// </remarks>
+    private static void NoteUnshared(List<(SharedFile File, string Target)> shared, List<string> warnings)
+    {
+        foreach (var (file, target) in shared)
+        {
+            try
+            {
+                if (File.Exists(file.Path)
+                    && (!File.Exists(target)
+                        || !File.ReadAllBytes(file.Path).AsSpan().SequenceEqual(File.ReadAllBytes(target))))
+                {
+                    warnings.Add(file.WhenUnshared);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Held open elsewhere, so nothing is known and nothing is said.
+            }
         }
     }
 
