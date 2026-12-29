@@ -29,7 +29,7 @@
   const sum = $derived(parts.reduce((total, part) => total + (part[2] || 0), 0) || 1);
 </script>
 
-<div class="ls-split">
+<div class="ls-tokens">
   <p class="hero"><b>{tokens(totals.billedInputEquivalent)}</b><span>tokens billed as input</span><span class="saved">✓ the cache saved {pct(totals.savedFraction)}</span></p>
   <div class="bar" role="img" aria-label={parts.map((part) => `${part[1]} ${tokens(part[2])}`).join(', ')}>
     {#each parts as part (part[0])}<span class={`k-${part[0]}`} use:css={{ flex: `0 0 calc(${(((part[2] || 0) / sum) * 100).toFixed(3)}% - 2px)` }}></span>{/each}
