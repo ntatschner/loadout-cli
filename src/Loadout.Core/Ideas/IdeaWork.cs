@@ -641,6 +641,15 @@ public static partial class IdeaWork
         text.AppendLine();
         text.AppendLine(Instruction(record));
         text.AppendLine();
+
+        // Every round, not only the first: a revision may ask questions too.
+        text.AppendLine(
+            "Questions are for decisions, which are theirs to make. Facts are yours to find: where the "
+            + "code, the documentation or the web would settle something, look there first and ask only "
+            + "about what is left. All the questions in a round are answered together, so each must make "
+            + "sense whatever the answers to the others turn out to be. Where a question depends on "
+            + "another that is still unanswered, ask the first one now and leave the second for a later round.");
+        text.AppendLine();
         text.AppendLine(
             "Layers are the architectural and technical layers that matter for this idea: for example "
             + "the interface, application logic, data and storage, integrations, hosting and "
@@ -747,7 +756,8 @@ public static partial class IdeaWork
         if (record.Plan is null)
         {
             return "Their answers are above. Propose the plan now. Ask further questions only where "
-                + "an answer is essential; you may ask them alongside the plan.";
+                + "an answer is essential, including any that these answers have opened up; you may ask "
+                + "them alongside the plan.";
         }
 
         return "Revise the plan. Keep what they marked keep as it is, leave out what they dropped, "

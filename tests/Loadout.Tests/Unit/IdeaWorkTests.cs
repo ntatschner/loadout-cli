@@ -233,6 +233,40 @@ public sealed class IdeaWorkTests
     }
 
     [Fact]
+    public void Every_round_is_told_to_look_facts_up_and_hold_back_questions_that_hang_on_open_ones()
+    {
+        var first = Fresh();
+
+        var answered = Fresh();
+        IdeaWork.Merge(answered, Questions("Public or private?"), Now);
+        answered.Rounds[0].Questions[0].Answer = "private";
+
+        var planned = Fresh();
+        IdeaWork.Merge(planned, Plan(), Now);
+
+        foreach (var record in new[] { first, answered, planned })
+        {
+            var prompt = IdeaWork.Prompt(record, [], null);
+
+            prompt.Should().Contain("Facts are yours to find");
+            prompt.Should().Contain("leave the second for a later round");
+        }
+    }
+
+    [Fact]
+    public void The_round_after_the_answers_may_ask_what_those_answers_opened_up()
+    {
+        // Each round is a fresh agent, so a question held back is lost unless
+        // the next round is told to look for it.
+        var record = Fresh();
+        IdeaWork.Merge(record, Questions("Public or private?"), Now);
+        record.Rounds[0].Questions[0].Answer = "private";
+
+        IdeaWork.Prompt(record, [], null).Should().Contain("any that these answers have opened up");
+        IdeaWork.Prompt(Fresh(), [], null).Should().NotContain("these answers have opened up");
+    }
+
+    [Fact]
     public void The_document_has_what_was_kept_in_the_choices_made_and_says_what_was_left_out()
     {
         var record = Fresh();

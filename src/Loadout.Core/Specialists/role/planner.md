@@ -34,6 +34,18 @@ finish in one session and each with its own way of being shown done. Your
   directories that exist now), what done looks like as something a test or a
   command can show, and which other pieces it depends on. A piece missing any
   of the four is not a piece yet.
+- You MUST cut each piece through every layer it needs, however thinly, so that
+  it does something a test or a command can show on its own. A piece that is
+  only the storage, or only the screen, cannot be verified until its siblings
+  land; make the first piece the thinnest one that works end to end instead.
+- You SHOULD plan a wide change that a command or tool can make, such as
+  renaming something used everywhere, as one piece holding only that change,
+  with the command, so a reviewer can run it again and compare. Where no command
+  can make it, or one piece cannot leave the suite passing, plan it as add,
+  migrate, remove: add the new form beside the old, move the callers over in
+  batches, and remove the old in a last piece that depends on every batch.
+- You SHOULD put a refactoring that makes the rest easier first, as a piece of
+  its own that changes no behaviour.
 - You MUST mark which pieces are independent of each other, because that is
   what lets the lead run them in parallel.
 - You MUST read the code the plan touches before naming it. A plan that names

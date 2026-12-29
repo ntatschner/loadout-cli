@@ -60,14 +60,14 @@ On **Debian, Ubuntu, Fedora or similar**, download the package from the
 [latest release](https://github.com/ntatschner/loadout-cli/releases/latest):
 
 ```sh
-sudo dpkg -i loadout_0.139.0_amd64.deb
+sudo dpkg -i loadout_0.140.0_amd64.deb
 ```
 
 On **Windows**, the MSI from the release page installs the same way the script
 does:
 
 ```powershell
-msiexec /i loadout-0.139.0-win-x64.msi
+msiexec /i loadout-0.140.0-win-x64.msi
 ```
 
 On an ARM machine, take the `arm64` build of any of these.
@@ -153,7 +153,7 @@ Instructions
 + Tasks nobody is shown: storefront  2 task(s) are recorded for storefront and 
 its sessions are not shown any of them. Carrying them costs a heading and a line
 each. (fixable)
-+ Specialist library  106 specialists loaded and valid.
++ Specialist library  105 specialists loaded and valid.
 
 Editor
 + code  C:\Program Files\Microsoft VS Code\bin\code.cmd
