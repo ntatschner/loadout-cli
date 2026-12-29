@@ -8,8 +8,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "vitest run"
+    "check": "svelte-check --tsconfig ./tsconfig.json && tsc --noEmit -p browser",
+    "test": "vitest run",
+    "test:browser": "playwright test"
   },
   "engines": {
     "node": ">=22.12"
@@ -21,8 +22,10 @@
     "@xterm/xterm": "5.5.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@sveltejs/vite-plugin-svelte": "7.3.1",
     "@testing-library/svelte": "5.4.2",
+    "@types/node": "22.20.8",
     "jsdom": "30.1.0",
     "svelte": "5.57.1",
     "svelte-check": "4.7.4",

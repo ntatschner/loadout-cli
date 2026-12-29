@@ -100,7 +100,8 @@ jobs:
   studio:
     name: Studio's page
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Fifteen, because the layout tests download a browser first.
+    timeout-minutes: 15
     needs: changes
     if: needs.changes.outputs.docs-only != 'true'
 
@@ -127,6 +128,16 @@ jobs:
 
       - name: Test the components
         run: npm test
+
+      # In a real browser, against the committed build: the component tests
+      # run in a document without layout, so they cannot see a list carry the
+      # page away or a tile move. The headless shell alone, which is all these
+      # need and a smaller download than the whole browser.
+      - name: Install the browser the layout tests run in
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Test the layout in a browser
+        run: npm run test:browser
 
   test:
     name: Test on ${{ matrix.name }}
