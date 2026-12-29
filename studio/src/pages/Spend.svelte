@@ -6,6 +6,7 @@
   // There are no budgets here: thresholds belong to team runs.
   import { untrack } from 'svelte';
   import CommandAction from '../lib/components/CommandAction.svelte';
+  import LongText from '../lib/components/LongText.svelte';
   import Signal from '../lib/components/Signal.svelte';
   import SpendBars from '../lib/components/SpendBars.svelte';
   import TerminalOnly from '../lib/components/TerminalOnly.svelte';
@@ -230,7 +231,7 @@
     {#if launches?.length}
       <ul class="rowsx">
         {#each launches as one (one.id)}
-          <li><b>{one.projectName}</b><span>{one.agent} · {one.mode}{one.task ? ` · ${one.task}` : ''}</span><span>{when(one.startedAt)}</span><code>started with {tokens(one.estimatedTokens)} of {tokens(one.tokenBudget)}</code></li>
+          <li><b>{one.projectName}</b><span>{one.agent} · {one.mode}</span>{#if one.task}<LongText text={one.task} />{/if}<span>{when(one.startedAt)}</span><code>started with {tokens(one.estimatedTokens)} of {tokens(one.tokenBudget)}</code></li>
         {/each}
       </ul>
     {:else if launches}
@@ -243,7 +244,7 @@
       <ul class="rowsx">
         <!-- Keyed by agent, folder and id together: two agents' sessions can share an id, and one clash stops the whole list drawing. -->
         {#each sessions as one (`${one.agent}:${one.directory}:${one.id}`)}
-          <li><b>{one.title || one.id}</b><span>{one.agent}</span><code>{one.directory}</code>{#if one.branch}<span>{one.branch}</span>{/if}<span>{when(one.lastActive)}</span></li>
+          <li><LongText text={one.title || one.id}>{#snippet around(words)}<b>{@render words()}</b>{/snippet}</LongText><span>{one.agent}</span><code>{one.directory}</code>{#if one.branch}<span>{one.branch}</span>{/if}<span>{when(one.lastActive)}</span></li>
         {/each}
       </ul>
     {:else if sessions}

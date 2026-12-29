@@ -1521,7 +1521,9 @@ a.ls-ptile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px;
 .ls-ptile .nm .pin { font-family: var(--font-mono); font-size: 11px; color: var(--accent-text); }
 .ls-ptile .slug { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
 .ls-ptile .facts { display: flex; flex-wrap: wrap; gap: 6px; }
-.ls-ptile .counts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--ink-soft); }
+/* Four places of a set size, filled or not: a count arriving must not change the tile's height or move another. Health has the wider column, for "12 to put right". */
+.ls-ptile .counts { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: repeat(2, 1.5em); gap: 4px 10px; min-width: 0; font-size: 12.5px; line-height: 1.5em; color: var(--ink-soft); }
+.ls-ptile .counts > [data-count] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ls-ptile .counts b { font-weight: 500; color: var(--ink-strong); }
 .ls-ptile .counts .needs { color: var(--needs-text); }
 .ls-ptile.away { background: transparent; box-shadow: inset 0 0 0 1px var(--rule); }
@@ -1530,6 +1532,13 @@ a.ls-ptile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px;
 .ls-ptile.place .nm { font-size: 15px; color: var(--accent-text); }
 .ls-ptile.place .nm::before { content: "+"; font-family: var(--font-mono); }
 .ls-pwall { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 8px; }
+
+/* ---------- LongText: two lines, and Show all where that hides something ---------- */
+.ls-long { min-width: 0; }
+.ls-long-text { display: block; line-height: 1.45; overflow-wrap: anywhere; }
+.ls-long-text.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.ls-long-more { min-height: 24px; padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; font-size: 12.5px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.ls-long-more:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* ---------- TaskBoard: what is being worked on, by where it stands ---------- */
 .ls-tboard { display: grid; gap: 10px; container-type: inline-size; }
@@ -1635,7 +1644,7 @@ a.ls-ptile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px;
 .ls-layer .card li { position: relative; }
 .ls-config .groups { display: grid; gap: 6px; }
 
-.ls-config, .ls-stores, .ls-topic, .ls-split, .ls-bars {
+.ls-config, .ls-stores, .ls-topic, .ls-tokens, .ls-bars {
   --cg: color-mix(in srgb, var(--c, var(--accent)) calc(var(--glow-on) * var(--glow-strength)), transparent);
   min-width: 0;
 }
@@ -1730,25 +1739,25 @@ a.ls-ptile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px;
 @media (max-width: 900px) { .ls-topic .two { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- TokenSplit: what was spent, and what the cache saved ---------- */
-.ls-split { --c: var(--accent); display: grid; gap: 14px; }
-.ls-split .hero { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; }
-.ls-split .hero b { font-size: 48px; line-height: 1; font-weight: 200; color: var(--ink-strong); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
-.ls-split .hero span { font-size: 15px; color: var(--ink-soft); }
-.ls-split .hero .saved { color: var(--good); }
-.ls-split .bar { display: flex; gap: 2px; height: 22px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--rule); }
-.ls-split .bar > span { min-width: 2px; height: 100%; }
-.ls-split .k-input { background: var(--accent); }
-.ls-split .k-cache { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, var(--surface-2)) 0 4px, color-mix(in srgb, var(--accent) 18%, var(--surface-2)) 4px 8px); }
-.ls-split .k-output { background: color-mix(in srgb, var(--ink-soft) 70%, var(--surface-2)); }
-.ls-split .k-thinking { background: radial-gradient(circle, color-mix(in srgb, var(--ink-soft) 80%, transparent) 1.2px, transparent 1.6px) 0 0 / 5px 5px, color-mix(in srgb, var(--ink-soft) 22%, var(--surface-2)); }
-.ls-split dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 10px 20px; }
-.ls-split dl > div { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 1px 8px; }
-.ls-split dl i { width: 12px; height: 12px; margin-top: 4px; }
-.ls-split dt { font-size: 11.5px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
-.ls-split dd { grid-column: 2; margin: 0; font-family: var(--font-mono); font-size: 15px; color: var(--ink-strong); font-variant-numeric: tabular-nums; }
-.ls-split dd span { font-family: var(--font-sans); font-size: 12.5px; color: var(--muted); }
-.ls-split .since { margin: 0; font-size: 12.5px; color: var(--muted); }
-.ls-split .since.needs { color: var(--needs-text); }
+.ls-tokens { --c: var(--accent); display: grid; gap: 14px; }
+.ls-tokens .hero { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; }
+.ls-tokens .hero b { font-size: 48px; line-height: 1; font-weight: 200; color: var(--ink-strong); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.ls-tokens .hero span { font-size: 15px; color: var(--ink-soft); }
+.ls-tokens .hero .saved { color: var(--good); }
+.ls-tokens .bar { display: flex; gap: 2px; height: 22px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--rule); }
+.ls-tokens .bar > span { min-width: 2px; height: 100%; }
+.ls-tokens .k-input { background: var(--accent); }
+.ls-tokens .k-cache { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, var(--surface-2)) 0 4px, color-mix(in srgb, var(--accent) 18%, var(--surface-2)) 4px 8px); }
+.ls-tokens .k-output { background: color-mix(in srgb, var(--ink-soft) 70%, var(--surface-2)); }
+.ls-tokens .k-thinking { background: radial-gradient(circle, color-mix(in srgb, var(--ink-soft) 80%, transparent) 1.2px, transparent 1.6px) 0 0 / 5px 5px, color-mix(in srgb, var(--ink-soft) 22%, var(--surface-2)); }
+.ls-tokens dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 10px 20px; }
+.ls-tokens dl > div { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 1px 8px; }
+.ls-tokens dl i { width: 12px; height: 12px; margin-top: 4px; }
+.ls-tokens dt { font-size: 11.5px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.ls-tokens dd { grid-column: 2; margin: 0; font-family: var(--font-mono); font-size: 15px; color: var(--ink-strong); font-variant-numeric: tabular-nums; }
+.ls-tokens dd span { font-family: var(--font-sans); font-size: 12.5px; color: var(--muted); }
+.ls-tokens .since { margin: 0; font-size: 12.5px; color: var(--muted); }
+.ls-tokens .since.needs { color: var(--needs-text); }
 
 /* ---------- SpendBars: tokens by project, model or agent as bars; by day as columns ---------- */
 .ls-bars { --c: var(--accent); display: grid; gap: 8px; }

@@ -461,6 +461,11 @@ read-only here, each topic with how many facts it holds. In the middle is the
 topic you chose, to read as stored and edit in place. On the right is what the
 memory audit makes of the project, a search, and the tools.
 
+The list stays in view and scrolls on its own, so you can look through a long
+one without losing the topic you have open. **Commands**, **Activity** and
+**Ideas** work the same way. Where there isn't room for columns, the topic,
+command or entry you chose is shown above the list instead.
+
 A save carries the version you read, and **Save** shows the command it stands
 for: `loadout memory replace <topic> --project <slug> --file <path> --expect
 <version>`. If somebody else changed the topic meanwhile, nothing is saved: you
@@ -493,8 +498,9 @@ There are no budgets on this page: budgets belong to team runs.
 Beside that are the sessions running now, then what was launched this week and
 how many tokens each started with, the recent sessions, what launched agents
 reported about themselves when the receiver was running, and a summary of this
-machine. The rail's Spend says what the last 30 days cost, once you've opened
-the page.
+machine. A long prompt or title shows two lines, and **Show all** opens the
+rest in place; the entries on **Activity** do the same. The rail's Spend says
+what the last 30 days cost, once you've opened the page.
 
 ![Spend in Studio: 11.2M tokens billed as input over 30 days and the cache saving 86%, a bar split four ways, then the tokens by project with a folder marked not a project, and the recent sessions.](../images/studio-spend.png)
 
