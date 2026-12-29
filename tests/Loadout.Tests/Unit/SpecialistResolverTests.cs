@@ -152,6 +152,16 @@ public sealed class SpecialistResolverTests
         Ids(result).Should().Contain("language.csharp");
     }
 
+    [Theory]
+    [InlineData("investigate the defect in the importer")]
+    [InlineData("there is a bug report about the importer")]
+    [InlineData("look at the reported issue with the importer")]
+    [InlineData("find the root cause of the importer stopping")]
+    public async Task A_reported_defect_gets_the_one_procedure_for_finding_its_cause(string task)
+    {
+        Ids(await ResolveAsync(task)).Should().Contain("skill.root-cause-analysis");
+    }
+
     [Fact]
     public async Task A_flaky_test_does_not_assume_concurrency_without_evidence()
     {
