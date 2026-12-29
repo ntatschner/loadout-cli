@@ -139,10 +139,25 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .rowsx { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
 .rowsx li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 9px 12px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--rule); font-size: 13.5px; color: var(--ink-soft); min-width: 0; }
 .rowsx li b { font-weight: 500; color: var(--ink-strong); }
+/* As wide as its text and never wider than the row: a short one stays on the line, a long one takes its own. */
+.rowsx li > .ls-long { max-width: 100%; }
+.slist .ls-long > .ls-long-more { margin: 0 12px 6px; }
 .rowsx li code { font-family: var(--font-mono); font-size: 12px; color: var(--ink); overflow-wrap: anywhere; min-width: 0; }
 .ihead { display: grid; gap: 2px; margin-bottom: 14px; }
 .ihead h2 { margin: 0; font-size: 24px; line-height: 1.25; font-weight: 300; color: var(--ink-strong); overflow-wrap: anywhere; }
 .ihead .slug { margin: 0; font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+
+/* The list beside what it picks, on Memory, Commands, Activity and Ideas: it stays in view below the mode bar and the notification lane, with its own scroll, while the page scrolls what is picked.
+   --pin-top is where it stops; --pin-rest is what the page's heading takes above it before it gets there, so its end is on screen from the start. Its scroll is contained, so reaching its end never moves what is picked.
+   The padding leaves room for focus rings, which a scrolling box would cut off. It is dropped below wherever the columns stack. */
+.pinlist { --pin-top: calc(var(--ls-focus-top) + 13px); --pin-rest: calc(62px + var(--space-6) * var(--density)); position: sticky; top: var(--pin-top); max-height: calc(100vh - var(--pin-top) - var(--pin-rest)); overflow: auto; overscroll-behavior: contain; grid-template-columns: minmax(0, 1fr); margin: -4px; padding: 4px; }
+[data-lane] .pinlist { --pin-top: calc(var(--ls-focus-top) + var(--ls-lane-h) + 13px); }
+/* A split pane scrolls itself and has no mode bar over it, so there it is measured against the pane. Below 1100px a page beside is part of the page again. */
+@media (min-width: 1100px) {
+  .ls-beside .pinlist { --pin-top: 14px; --pin-rest: calc(186px + var(--space-6) * var(--density)); }
+  [data-lane] .ls-beside .pinlist { --pin-rest: calc(186px + var(--ls-lane-h) + var(--space-6) * var(--density)); }
+}
+.ls-desk .vbody .pinlist { --pin-top: 14px; --pin-rest: calc(234px + var(--ls-lane-h) + var(--space-6) * var(--density)); }
 
 /* Ideas: a shelf and a workbench */
 .bench { display: grid; grid-template-columns: minmax(220px, 290px) minmax(0, 1fr); gap: 32px; align-items: start; overflow-anchor: none; }
@@ -150,7 +165,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .work [tabindex="-1"] { scroll-margin-top: 76px; }
 .work [tabindex="-1"]:focus { outline: none; }
 .work [tabindex="-1"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
-.shelf { position: sticky; top: 18px; display: grid; gap: 2px; max-height: calc(100vh - 36px); overflow: auto; padding-right: 4px; }
+.shelf { display: grid; gap: 2px; }
 .shelf .gh { margin: 12px 0 4px; font-size: 11.5px; font-weight: 500; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
 .shelf .gh:first-child { margin-top: 0; }
 .shelf ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 1px; }
@@ -204,7 +219,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .next-here { animation: lsNextHere 1s var(--ease-out, ease-out); }
 @keyframes lsNextHere { 0% { outline: 2px solid var(--focus); outline-offset: 6px; } 100% { outline: 2px solid transparent; outline-offset: 2px; } }
 pre.dumpshow { margin: 0; white-space: pre-wrap; font-family: var(--font-mono); font-size: 13px; color: var(--ink); }
-@media (max-width: 860px) { .bench { grid-template-columns: minmax(0, 1fr); gap: 20px; } .shelf { position: static; max-height: none; } }
+@media (max-width: 860px) { .bench { grid-template-columns: minmax(0, 1fr); gap: 20px; } .shelf, .memside { position: static; max-height: none; overflow: visible; } }
 
 /* Projects: the wall and the dossier */
 .ls-pwall.compact { grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
@@ -288,7 +303,6 @@ pre.dumpshow { margin: 0; white-space: pre-wrap; font-family: var(--font-mono); 
 
 /* Memory */
 .memgrid { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr) minmax(240px, 320px); gap: 28px; align-items: start; }
-.memgrid > .ls-stores { position: sticky; top: 18px; }
 .memmid { display: grid; gap: 14px; min-width: 0; }
 .memtools { display: grid; gap: 0; min-width: 0; }
 .mfind { display: grid; gap: 6px; }
@@ -296,7 +310,7 @@ pre.dumpshow { margin: 0; white-space: pre-wrap; font-family: var(--font-mono); 
 .found { margin-top: 10px; }
 .found a { color: inherit; }
 @media (max-width: 1180px) { .memgrid { grid-template-columns: minmax(200px, 250px) minmax(0, 1fr); } .memtools { grid-column: 1 / -1; } }
-@media (max-width: 760px) { .memgrid { grid-template-columns: minmax(0, 1fr); } .memgrid > .ls-stores { position: static; } }
+@media (max-width: 760px) { .memgrid { grid-template-columns: minmax(0, 1fr); } .memgrid > .ls-stores { position: static; max-height: none; overflow: visible; } }
 
 /* Spend */
 .spctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
@@ -323,7 +337,8 @@ pre.dumpshow { margin: 0; white-space: pre-wrap; font-family: var(--font-mono); 
 /* ---------- the six pages in every mode: laid out by their own width ---------- */
 @container page (max-width: 900px) {
   .bench, .memgrid, .dgrid, .setwrap, .spgrid { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-  .shelf, .setidx, .memgrid > .ls-stores { position: static; max-height: none; }
+  .setidx { position: static; max-height: none; }
+  .pinlist { position: static; max-height: none; overflow: visible; }
   .setidx ul { grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); }
   .setidx .x { display: none; }
   .memtools { grid-column: auto; }
@@ -333,6 +348,7 @@ pre.dumpshow { margin: 0; white-space: pre-wrap; font-family: var(--font-mono); 
 }
 .bench.solo, .setwrap.solo, .memgrid.solo { grid-template-columns: minmax(0, 1fr); }
 [data-mode="minimal"] .ls-qpage .all .bench, [data-mode="minimal"] .ls-qpage .all .memgrid, [data-mode="minimal"] .ls-qpage .all .setwrap, [data-mode="minimal"] .ls-qpage .all .dgrid, [data-mode="minimal"] .ls-qpage .all .spgrid { grid-template-columns: minmax(0, 1fr); }
-[data-mode="minimal"] .ls-qpage .all .shelf, [data-mode="minimal"] .ls-qpage .all .setidx, [data-mode="minimal"] .ls-qpage .all .memgrid > .ls-stores { position: static; max-height: none; }
+[data-mode="minimal"] .ls-qpage .all .setidx { position: static; max-height: none; }
+[data-mode="minimal"] .ls-qpage .all .pinlist, .ls-focus .pinlist { position: static; max-height: none; overflow: visible; }
 [data-mode="minimal"] .ls-qpage .all .memtools { grid-column: auto; }
 .ls-focus .bench, .ls-focus .memgrid, .ls-focus .setwrap { grid-template-columns: minmax(0, 1fr); }

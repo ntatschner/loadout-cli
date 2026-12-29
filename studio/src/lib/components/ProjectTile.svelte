@@ -1,7 +1,8 @@
 <script lang="ts">
   // One project on the Projects wall: name, slug and path, its agent, and
   // what matters at a glance: tasks doing and blocked, findings to put
-  // right, ideas. A count not read yet is left out, never shown as nought.
+  // right, ideas. Each count has a set place from the first draw, blank until
+  // it is read and never shown as nought, so one arriving moves nothing.
   // With place, a hollow tile for a way to add one.
   interface Props {
     project?: { id: string; name: string; available?: boolean; path?: string; defaultAgent?: string; pinned?: boolean; branch?: string | null; clean?: boolean | null };
@@ -18,6 +19,15 @@
   let { project = undefined, href, picked = false, doing = undefined, blocked = undefined, findings = undefined, ideas = undefined, place = undefined, sub = undefined }: Props = $props();
 
   const away = $derived(project?.available === false);
+
+  // What each place says, and null while it has nothing to: not read, or a
+  // nought not worth saying.
+  const counts = $derived([
+    { key: 'doing', says: doing === undefined ? null : { n: doing, words: 'doing', needs: false } },
+    { key: 'blocked', says: blocked ? { n: blocked, words: 'blocked', needs: true } : null },
+    { key: 'health', says: findings === undefined ? null : findings ? { n: findings, words: 'to put right', needs: true } : { n: null, words: '✓ healthy', needs: false } },
+    { key: 'ideas', says: ideas ? { n: ideas, words: ideas === 1 ? 'idea' : 'ideas', needs: false } : null },
+  ]);
 </script>
 
 {#if place}
@@ -34,13 +44,10 @@
       {/if}
       <span class="ls-tag">{project.defaultAgent || 'claude'}</span>
     </span>
-    {#if doing !== undefined || blocked || findings !== undefined || ideas}
-      <span class="counts">
-        {#if doing !== undefined}<span><b>{doing}</b> doing</span>{/if}
-        {#if blocked}<span class="needs"><b>{blocked}</b> blocked</span>{/if}
-        {#if findings !== undefined}<span class={findings ? 'needs' : ''}>{#if findings}<b>{findings}</b> to put right{:else}✓ healthy{/if}</span>{/if}
-        {#if ideas}<span><b>{ideas}</b> idea{ideas === 1 ? '' : 's'}</span>{/if}
-      </span>
-    {/if}
+    <span class="counts">
+      {#each counts as { key, says } (key)}
+        <span data-count={key} class={says?.needs ? 'needs' : ''} aria-hidden={says ? undefined : 'true'}>{#if says}{#if says.n !== null}<b>{says.n}</b>{' '}{/if}{says.words}{/if}</span>
+      {/each}
+    </span>
   </a>
 {/if}

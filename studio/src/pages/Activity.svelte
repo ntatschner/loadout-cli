@@ -3,9 +3,11 @@
   // run as, team runs as their own entries, hosted sessions and refine
   // rounds. A job opens here with what it said; a run opens its own page.
   import JobResult from '../lib/components/JobResult.svelte';
+  import LongText from '../lib/components/LongText.svelte';
   import Signal from '../lib/components/Signal.svelte';
   import { activityOf, type ActivityEntry, type ActivityKind, type ActivityState } from '../lib/activity';
   import { router } from '../lib/router.svelte';
+  import { showPicked } from '../lib/showPicked';
   import { studio } from '../lib/state.svelte';
 
   let { rest, onstop = undefined }: { rest: string[]; onstop?: (entry: ActivityEntry) => void } = $props();
@@ -17,6 +19,17 @@
   const entries = $derived(activityOf({ jobs: studio.jobs, runs: studio.runs, sessions: studio.sessions, busy: studio.busy, ideas: studio.ideas }, studio.now));
   const shown = $derived(entries.filter((one) => (!kind || one.kind === kind) && (!stateFilter || one.state === stateFilter)));
 
+  // The chosen entry, brought into view in the list when it is chosen or first
+  // listed, and not when the list is read again as jobs end.
+  let side = $state<HTMLElement | null>(null);
+  const picked = $derived(jobId && entries.some((one) => one.id === `job:${jobId}`) ? jobId : null);
+
+  $effect(() => {
+    if (picked) {
+      showPicked(side);
+    }
+  });
+
   const KINDS: [ActivityKind, string][] = [['job', 'Commands'], ['run', 'Team runs'], ['session', 'Sessions'], ['round', 'Refine rounds']];
   const STATES: ActivityState[] = ['running', 'done', 'failed', 'stopped', 'interrupted'];
   const when = (at: string) => new Date(at).toLocaleString([], { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' });
@@ -24,8 +37,8 @@
 
 <div class="head"><div><h1>Activity</h1><span class="fact">what is running, and what has run</span></div></div>
 
-<div class="memory">
-  <aside class="memside" aria-label="Activity">
+<div class="memory" class:open={!!jobId}>
+  <aside class="memside pinlist" aria-label="Activity" bind:this={side}>
     <div class="filters">
       <label class="fld"><span class="lab">Kind</span>
         <select name="kind" bind:value={kind}><option value="">every kind</option>{#each KINDS as [key, name] (key)}<option value={key}>{name}</option>{/each}</select>
@@ -38,10 +51,14 @@
     <ul class="slist" aria-label="Every entry">
       {#each shown as entry (entry.id)}
         <li class="act">
-          <a class="srow" href={entry.href} aria-current={jobId && entry.id === `job:${jobId}` ? 'page' : undefined}>
-            <span class="t">{entry.title}</span>
-            <span class="x"><Signal word={entry.state} /> {entry.kind} · {when(entry.startedAt)}</span>
-          </a>
+          <LongText text={entry.title}>
+            {#snippet around(words)}
+              <a class="srow" href={entry.href} aria-current={jobId && entry.id === `job:${jobId}` ? 'page' : undefined}>
+                <span class="t">{@render words()}</span>
+                <span class="x"><Signal word={entry.state} /> {entry.kind} · {when(entry.startedAt)}</span>
+              </a>
+            {/snippet}
+          </LongText>
           {#if entry.stop && onstop}
             <button type="button" class="stop" disabled={studio.watchOnly} title={studio.watchOnly ? studio.watchOnlyReason : undefined} onclick={() => onstop?.(entry)}>{entry.stop.label}</button>
           {/if}

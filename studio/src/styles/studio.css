@@ -95,7 +95,9 @@ body.ambient-open { overflow: hidden; }
 /* ---------- memory ---------- */
 
 .memory { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: var(--space-7); align-items: start; }
-@media (max-width: 860px) { .memory { grid-template-columns: minmax(0, 1fr); } }
+/* Stacked, what was chosen goes above the list it was chosen from, as Memory's topic does. */
+@media (max-width: 860px) { .memory { grid-template-columns: minmax(0, 1fr); } .memory.open > .memmain { order: -1; } }
+@container page (max-width: 900px) { .memory { grid-template-columns: minmax(0, 1fr); } .memory.open > .memmain { order: -1; } }
 .memside, .memmain { display: grid; gap: var(--space-5); min-width: 0; }
 .store { display: grid; gap: var(--space-2); }
 .srow[aria-current="page"] { background: var(--tint-picked-c); box-shadow: inset 3px 0 0 var(--accent); }
