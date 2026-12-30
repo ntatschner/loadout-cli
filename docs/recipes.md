@@ -189,6 +189,16 @@ instructions are, record one fact, and change its mode when the work changes
 shape. It doesn't get anything that changes your machine or pushes to a remote.
 See [Commands](commands.md).
 
+An editor or desktop app that Loadout didn't start can have them too, through the
+daemon:
+
+```bash
+loadout mcp daemon enable          # makes a token, prints it once
+loadout mcp daemon show            # the address, and what a client gets
+```
+
+See [the daemon's MCP server](commands.md#the-daemons-mcp-server).
+
 ## See also
 
 - [What you get](features.md) — every part of it, with what the commands print

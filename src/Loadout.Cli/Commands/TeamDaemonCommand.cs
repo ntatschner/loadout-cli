@@ -461,6 +461,16 @@ public sealed class TeamDaemonCommand : AsyncCommand<TeamDaemonCommand.Settings>
                 team,
                 (await _configuration.LoadMachineAsync(ct).ConfigureAwait(false)).Value?.Teams.WebhookTeams);
 
+            // And Loadout's own tools for MCP clients nothing here started,
+            // each message checked against the token and settings of the
+            // moment, so 'mcp daemon disable' takes effect on the next one.
+            server.McpToken = ct => DaemonMcp.TokenAsync(_secrets, ct);
+            server.Mcp = new DaemonMcpEndpoint(
+                _configuration,
+                _projects,
+                said => output.WriteLine(
+                    $"[dim]{_time.GetUtcNow().ToLocalTime():HH:mm}[/] {Markup.Escape(said)}"));
+
             // Through the same parser somebody would type at, exactly as the
             // schedules go. This is the only reason the route lives on the
             // daemon rather than on the dashboard: the dashboard has nothing

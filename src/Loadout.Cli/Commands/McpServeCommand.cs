@@ -10,11 +10,7 @@ using Loadout.Core.Git;
 using Loadout.Models.Instructions;
 using Loadout.Platform.Common;
 using Loadout.Tui;
-using System.Reflection;
-using Loadout.Core;
-using Loadout.Platform;
 using Microsoft.Extensions.DependencyInjection;
-using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -76,46 +72,12 @@ public sealed class McpServeCommand : AsyncCommand<McpServeSettings>
     {
         ArgumentNullException.ThrowIfNull(settings);
 
-        // The launcher's own container rather than a generic host: everything
-        // else here is built this way, and a hosting stack for one command is
-        // a great deal of machinery to carry in a self-contained binary.
-        var services = new ServiceCollection();
+        using var provider = LoadoutMcp
+            .Services(new LoadoutToolScope(settings.Project, settings.Policy))
+            .BuildServiceProvider();
 
-        services.AddPlatformServices().AddCoreServices();
-        services.AddSingleton(new LoadoutToolScope(settings.Project, settings.Policy));
-        services.AddSingleton<LoadoutTools>();
-
-        using var provider = services.BuildServiceProvider();
-
-        var tools = new McpServerPrimitiveCollection<McpServerTool>();
-
-        // Built from the methods carrying the attribute, against the single
-        // instance the container holds, so each tool is the same call the
-        // equivalent command makes.
-        var instance = provider.GetRequiredService<LoadoutTools>();
-
-        foreach (var method in typeof(LoadoutTools).GetMethods(
-            BindingFlags.Public | BindingFlags.Instance))
-        {
-            if (method.GetCustomAttribute<McpServerToolAttribute>() is not { } tool)
-            {
-                continue;
-            }
-
-            if (settings.ReadOnly && !LoadoutTools.ReadOnly.Contains(tool.Name ?? string.Empty))
-            {
-                continue;
-            }
-
-            tools.Add(McpServerTool.Create(method, instance));
-        }
-
-        var options = new McpServerOptions
-        {
-            ServerInfo = new Implementation { Name = "loadout", Version = Version() },
-            Capabilities = new ServerCapabilities { Tools = new ToolsCapability() },
-            ToolCollection = tools,
-        };
+        var options = LoadoutMcp.Options(
+            provider, tool => !settings.ReadOnly || LoadoutTools.ReadOnly.Contains(tool));
 
         // Nothing may reach standard output but the protocol: a stray line is a
         // malformed message, and the session ends without saying why. No logger
@@ -127,9 +89,6 @@ public sealed class McpServeCommand : AsyncCommand<McpServeSettings>
 
         return CommandOutput.Success();
     }
-
-    private static string Version() =>
-        typeof(McpServeCommand).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
 }
 
 /// <summary>Which project the served tools answer about, and for whom.</summary>
@@ -139,7 +98,11 @@ public sealed class McpServeCommand : AsyncCommand<McpServeSettings>
 /// when it is nobody's node - an ordinary session with a person at the
 /// keyboard, who answers their own.
 /// </param>
-public sealed record LoadoutToolScope(string? Project, string? PolicyPath = null);
+/// <param name="Shared">
+/// Whether this is the daemon answering whoever asks rather than one session's
+/// own server, so what this process was started with says nothing about them.
+/// </param>
+public sealed record LoadoutToolScope(string? Project, string? PolicyPath = null, bool Shared = false);
 
 /// <summary>
 /// The launcher operations an agent may call for itself.
@@ -193,6 +156,26 @@ public sealed class LoadoutTools
         "loadout_idea_add",
         "loadout_propose_settings",
         "loadout_mode",
+    };
+
+    /// <summary>The tools answered from a team node's own policy, which only that node's server has.</summary>
+    public static readonly IReadOnlySet<string> NodeOnly = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "loadout_permission",
+        "loadout_progress",
+    };
+
+    /// <summary>
+    /// The tools that list or name projects other than the one being served,
+    /// which the daemon leaves out where it is held to some projects.
+    /// </summary>
+    public static readonly IReadOnlySet<string> BeyondOneProject = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "loadout_ideas",
+        "loadout_teams",
+        "loadout_task_apply",
+        "loadout_idea_apply",
+        "loadout_task_move",
     };
 
     private readonly IInstructionService _instructions;
@@ -1112,8 +1095,10 @@ public sealed class LoadoutTools
         if (source is { Length: > 0 })
         {
             // Claude Code hands every process it starts the id of the
-            // conversation, which is also its transcript's name.
-            var (read, refusal) = Core.Tasks.TaskSources.Parse(source, Environment.GetEnvironmentVariable("CLAUDE_CODE_SESSION_ID"));
+            // conversation, which is also its transcript's name. The daemon's
+            // is whichever conversation happened to start it, not the caller's.
+            var (read, refusal) = Core.Tasks.TaskSources.Parse(
+                source, _scope.Shared ? null : Environment.GetEnvironmentVariable("CLAUDE_CODE_SESSION_ID"));
 
             if (read is null)
             {
