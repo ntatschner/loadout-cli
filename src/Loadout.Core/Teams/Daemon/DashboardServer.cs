@@ -224,6 +224,16 @@ public sealed partial class DashboardServer : IDisposable
 
     public Attaching? Attach { get; set; }
 
+    /// <summary>Loadout's tools for MCP clients on this machine, or null where this server has none.</summary>
+    public IDaemonMcp? Mcp { get; set; }
+
+    /// <summary>
+    /// The token an MCP client has to carry, or null where there is none and
+    /// nothing is served. Asked per request, so turning it off takes effect on
+    /// the next one.
+    /// </summary>
+    public Func<CancellationToken, Task<string?>>? McpToken { get; set; }
+
     /// <summary>
     /// What tells a run still driven from one whose driver has gone, or null
     /// where nothing gave this server one, and every running run reads as live.
@@ -812,6 +822,130 @@ public sealed partial class DashboardServer : IDisposable
             started.Succeeded
                 ? $"Started {asking.Team}. Watch it with: loadout team status"
                 : started.Error ?? "The run could not be started.").ConfigureAwait(false);
+    }
+
+    /// <summary>Answers an MCP client: this machine, the right token, one message.</summary>
+    /// <remarks>
+    /// From this machine only, even where the dashboard is on the network. The
+    /// tools read what a project knows and may write to it, and nothing here
+    /// encrypts what goes over the wire. The Host and Origin are checked as
+    /// well as the address, because a page in this machine's own browser comes
+    /// from this machine too.
+    /// </remarks>
+    private async Task McpAsync(HttpListenerContext context, string path, CancellationToken ct)
+    {
+        const string text = "text/plain; charset=utf-8";
+
+        var request = context.Request;
+
+        Answered++;
+
+        if (Mcp is null || McpToken is null)
+        {
+            await WriteAsync(context, 404, text, "This server does not serve MCP. The daemon does.").ConfigureAwait(false);
+
+            return;
+        }
+
+        if (!From(request) || !Ours(request))
+        {
+            await WriteAsync(context, 403, text, "MCP is only served to this machine.").ConfigureAwait(false);
+
+            return;
+        }
+
+        if (await McpToken(ct).ConfigureAwait(false) is not { Length: > 0 } token)
+        {
+            await WriteAsync(context, 404, text,
+                "MCP is off here. Turn it on with: loadout mcp daemon enable").ConfigureAwait(false);
+
+            return;
+        }
+
+        if (!DaemonMcp.Carries(request.Headers["Authorization"], token))
+        {
+            context.Response.Headers["WWW-Authenticate"] = "Bearer";
+
+            await WriteAsync(context, 401, text,
+                "This needs the token 'loadout mcp daemon enable' printed, as an Authorization: Bearer header.")
+                .ConfigureAwait(false);
+
+            return;
+        }
+
+        // Nothing is kept between messages, so there is no stream to open with
+        // a GET and no session to end with a DELETE. The protocol has a client
+        // read this as exactly that.
+        if (!string.Equals(request.HttpMethod, "POST", StringComparison.Ordinal))
+        {
+            context.Response.Headers["Allow"] = "POST";
+
+            await WriteAsync(context, 405, text, "Send each message as a POST.").ConfigureAwait(false);
+
+            return;
+        }
+
+        var project = path.Length > DaemonMcp.Root.Length
+            ? Uri.UnescapeDataString(path[DaemonMcp.Root.Length..].TrimEnd('/'))
+            : string.Empty;
+
+        if (string.IsNullOrWhiteSpace(project))
+        {
+            await WriteAsync(context, 404, text,
+                $"Name the project in the address, as {DaemonMcp.Root}<project>.").ConfigureAwait(false);
+
+            return;
+        }
+
+        if (await BodyAsync(request.InputStream, DaemonMcp.LargestBody, ct).ConfigureAwait(false) is not { } body)
+        {
+            await WriteAsync(context, 413, text, "That message is larger than this takes.").ConfigureAwait(false);
+
+            return;
+        }
+
+        DaemonMcpAnswer answer;
+
+        try
+        {
+            answer = await Mcp.AnswerAsync(
+                new DaemonMcpRequest(
+                    project,
+                    body,
+                    request.Headers["MCP-Protocol-Version"],
+                    request.Headers["Mcp-Method"],
+                    request.Headers["Mcp-Name"]),
+                ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
+        {
+            // Answered, because a request nobody answers leaves the client
+            // waiting; and without the message, which could quote a path.
+            answer = new DaemonMcpAnswer(500, text, "That could not be answered.");
+        }
+
+        await WriteAsync(context, answer.Status, answer.ContentType, answer.Body).ConfigureAwait(false);
+    }
+
+    /// <summary>A request's body, or null when there is more of it than is taken.</summary>
+    /// <remarks>Counted as it arrives: the length a client declares is only what it says.</remarks>
+    private static async Task<string?> BodyAsync(Stream from, int most, CancellationToken ct)
+    {
+        using var kept = new MemoryStream();
+        var buffer = new byte[16 * 1024];
+        int read;
+
+        while ((read = await from.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+        {
+            if (kept.Length + read > most)
+            {
+                return null;
+            }
+
+            kept.Write(buffer, 0, read);
+        }
+
+        return Encoding.UTF8.GetString(kept.GetBuffer(), 0, (int)kept.Length);
     }
 
     /// <summary>One string out of a request body, or null.</summary>
@@ -2116,6 +2250,15 @@ public sealed partial class DashboardServer : IDisposable
 
                 return;
             }
+        }
+
+        // Ahead of the cookie and the dashboard's token, because neither is
+        // what lets an MCP client in: it has a token of its own.
+        if (path == "/mcp" || path.StartsWith(DaemonMcp.Root, StringComparison.Ordinal))
+        {
+            await McpAsync(context, path, ct).ConfigureAwait(false);
+
+            return;
         }
 
         // A sign-in link carries a code. Without one, this is the sign-in

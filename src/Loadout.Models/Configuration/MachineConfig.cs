@@ -28,6 +28,9 @@ public sealed class MachineConfig
 
     /// <summary>What a team run may do here, whatever a team file asks for.</summary>
     public MachineTeams Teams { get; set; } = new();
+
+    /// <summary>What the daemon's MCP server offers here.</summary>
+    public DaemonMcpSettings DaemonMcp { get; set; } = new();
 }
 
 /// <summary>

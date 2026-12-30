@@ -29,6 +29,7 @@
 | `loadout secret set\|test\|remove` | Manage credentials in the OS keystore |
 | `loadout mcp list\|add\|remove` | Manage the MCP servers a project loads, and see what clashes |
 | `loadout mcp serve` | Serve the launcher's own tools to an agent. Started by the agent, not by you. `--read-only` serves only the tools that read, which is all the Ask agent is given |
+| `loadout mcp daemon enable\|disable\|show` | Let MCP clients on this machine use Loadout's tools through the daemon, stop them, or say what they get |
 | `loadout repo check` | Check a repository for tracked AI tooling files |
 | `loadout drift [project]` | Show where projects have drifted from their recorded configuration |
 | `loadout drift --fix` | Put right the drift the launcher can fix itself |
@@ -902,3 +903,63 @@ legitimate position, and the launcher does not overrule it.
 
 You would not normally run `loadout mcp serve` yourself: it speaks JSON-RPC on
 stdin and stdout, and the agent starts it.
+
+### The daemon's MCP server
+
+The server above belongs to one session and ends with it. The daemon can serve
+the same tools at an address that stays up, for the clients Loadout didn't
+start: an editor, a desktop app, another agent. It's off until you turn it on.
+
+```bash
+loadout mcp daemon enable          # makes a token, prints it once
+loadout daemon
+```
+
+Each project has its own address, and every request carries the token:
+
+```
+http://127.0.0.1:47611/mcp/<project>
+Authorization: Bearer <your token>
+```
+
+In Claude Code, with the token in `LOADOUT_MCP_TOKEN`, that's a `.mcp.json` of:
+
+```json
+{
+  "mcpServers": {
+    "loadout-daemon": {
+      "type": "http",
+      "url": "http://127.0.0.1:47611/mcp/my-project",
+      "headers": { "Authorization": "Bearer ${LOADOUT_MCP_TOKEN}" }
+    }
+  }
+}
+```
+
+A session Loadout launches already has these tools, so it doesn't need this.
+
+Three settings say what a client gets. They belong to this machine, and a
+change applies from the next request, with no restart:
+
+| Setting | |
+|---|---|
+| `daemon-mcp-access` | `read`, the default, offers only the tools that read. `full` adds the ones that record: facts, tasks, ideas and proposed settings |
+| `daemon-mcp-projects` | The projects it answers about, separated by commas. Unset means every registered project |
+| `daemon-mcp-tools` | The only tools to offer, out of those the access allows. Naming a tool never grants more than `daemon-mcp-access` does |
+
+```bash
+loadout config set daemon-mcp-projects "my-project, my-other-project"
+loadout mcp daemon show            # on or off, the address, and the tools offered
+```
+
+Naming projects also takes away `loadout_ideas`, `loadout_teams`,
+`loadout_task_apply`, `loadout_idea_apply` and `loadout_task_move`, because each
+of those can list or change a project you left out. `loadout_permission` and
+`loadout_progress` are never offered: they answer for a node of a team run.
+
+It answers this machine only, even when `team-webhook-listen` puts the dashboard
+on your network, and it refuses a web page in your own browser. The token is
+kept in the operating system's credential store and isn't the dashboard's, so a
+client holding it can't answer a run's questions or stop one. Run `enable` again
+for a new token, which ends the old one, or `disable` to turn it off. The
+daemon's log names each call that records something, and never what it said.

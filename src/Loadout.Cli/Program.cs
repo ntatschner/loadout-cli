@@ -1147,6 +1147,16 @@ public static class Program
             mcp.AddCommand<McpAddCommand>("add");
             mcp.AddCommand<McpRemoveCommand>("remove");
             mcp.AddCommand<McpServeCommand>("serve");
+            mcp.AddBranch("daemon", daemon =>
+            {
+                daemon.Describe(
+                    "Serve Loadout's tools to MCP clients on this machine, for as long as the daemon runs.",
+                    CommandCategory.Integration,
+                    "mcp daemon http server editor desktop client");
+                daemon.AddCommand<McpDaemonEnableCommand>("enable");
+                daemon.AddCommand<McpDaemonDisableCommand>("disable");
+                daemon.AddCommand<McpDaemonShowCommand>("show");
+            });
         });
 
         Top<DriftCommand>(config, "drift");

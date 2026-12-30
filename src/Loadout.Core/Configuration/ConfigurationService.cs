@@ -62,6 +62,12 @@ internal sealed class ConfigurationService : IConfigurationService
             })),
             machine.Projects.Comparer),
         Teams = Copy(machine.Teams),
+        DaemonMcp = new DaemonMcpSettings
+        {
+            Access = machine.DaemonMcp.Access,
+            Projects = [.. machine.DaemonMcp.Projects],
+            Tools = [.. machine.DaemonMcp.Tools],
+        },
     };
 
     private static MachineTeams Copy(MachineTeams teams) => new()
